@@ -46,10 +46,13 @@ inline void SkipOptionalNullTerminator(BinaryReader* reader)
     reader->Seek(pos);
 }
 
-inline std::string ReadSummaryString(BinaryReader* reader)
+inline std::string ReadSummaryString(BinaryReader* reader, SaveFileFormat format)
 {
     std::string value = reader->ReadString32();
-    SkipOptionalNullTerminator(reader);
+    if(format == SaveFileFormat::RetailGK3)
+    {
+        SkipOptionalNullTerminator(reader);
+    }
     return value;
 }
 
@@ -69,7 +72,7 @@ inline bool ReadPersistDescriptionLength(BinaryReader* reader, uint32_t& descrip
     if(firstValue == 1)
     {
         const uint32_t maybeDescriptionLength = reader->ReadUInt();
-        if(maybeDescriptionLength > 0 && maybeDescriptionLength <= 256)
+        if(maybeDescriptionLength <= 256)
         {
             descriptionLength = maybeDescriptionLength;
             return true;
@@ -89,7 +92,7 @@ inline bool ReadPersistDescriptionLength(BinaryReader* reader, uint32_t& descrip
 
 // Peek at the upcoming bytes to see if they look like a PersistHeader (save summary + thumbnail size).
 // Does not consume any data from the reader.
-inline bool LooksLikePersistHeader(BinaryReader* reader)
+inline bool LooksLikePersistHeader(BinaryReader* reader, SaveFileFormat format)
 {
     if(reader == nullptr || !reader->CanRead())
     {
@@ -106,7 +109,10 @@ inline bool LooksLikePersistHeader(BinaryReader* reader)
     }
 
     reader->Skip(descriptionLength);
-    SkipOptionalNullTerminator(reader);
+    if(format == SaveFileFormat::RetailGK3)
+    {
+        SkipOptionalNullTerminator(reader);
+    }
 
     const uint32_t locationLength = reader->ReadUInt();
     if(locationLength > 256)
@@ -115,7 +121,10 @@ inline bool LooksLikePersistHeader(BinaryReader* reader)
         return false;
     }
     reader->Skip(locationLength);
-    SkipOptionalNullTerminator(reader);
+    if(format == SaveFileFormat::RetailGK3)
+    {
+        SkipOptionalNullTerminator(reader);
+    }
 
     const uint32_t timeblockLength = reader->ReadUInt();
     if(timeblockLength > 64)
@@ -124,7 +133,10 @@ inline bool LooksLikePersistHeader(BinaryReader* reader)
         return false;
     }
     reader->Skip(timeblockLength);
-    SkipOptionalNullTerminator(reader);
+    if(format == SaveFileFormat::RetailGK3)
+    {
+        SkipOptionalNullTerminator(reader);
+    }
 
     // score, maxScore, cdNumber
     reader->Skip(12);

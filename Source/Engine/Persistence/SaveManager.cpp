@@ -254,7 +254,7 @@ void SaveManager::RescanSaveDirectory()
         mSaves.back().filePath = path;
         mSaves.back().saveHeader = saveHeader;
         mSaves.back().isRetailSave = saveHeader.fileFormat == SaveFileFormat::RetailGK3;
-        mSaves.back().persistHeader.OnPersist(ps);
+        mSaves.back().persistHeader.OnPersist(ps, saveHeader.fileFormat);
 
         // We do allow saves that don't use the standard naming convention (saveXXXX.gk3).
         // However, only those with the standard naming convention are used to derive the next save number.
@@ -374,6 +374,7 @@ void SaveManager::SaveInternal(const std::string& saveDescription)
         mSaves[mPendingSaveIndex].filePath = savePath;
         mSaves[mPendingSaveIndex].saveHeader = std::move(saveHeader);
         mSaves[mPendingSaveIndex].persistHeader = std::move(persistHeader);
+        mSaves[mPendingSaveIndex].isRetailSave = false;
         // If you overwrite the quick save slot manually, it is still considered to be "the quick save."
     }
     else
@@ -435,7 +436,7 @@ void SaveManager::LoadInternal(const std::string& loadPath)
 
     // Read past persist header.
     PersistHeader persistHeader;
-    persistHeader.OnPersist(*mLoadPersistState);
+    persistHeader.OnPersist(*mLoadPersistState, saveHeader.fileFormat);
 
     // Retail GK3 saves use a completely different game-state blob. Only the summary metadata is compatible.
     if(saveHeader.fileFormat == SaveFileFormat::RetailGK3)

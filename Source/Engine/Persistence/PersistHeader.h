@@ -148,17 +148,22 @@ struct SaveHeader
         }
         else
         {
-            // gengine-native saves usually follow the parsed fields immediately, but fall back to
-            // the on-disk header size if a patched/original file reused the SAVE magic bytes.
+            // gengine persist header immediately follows the serialized header fields.
+            // saveHeaderSize matches the retail layout and is often larger than the actual gengine header.
             const uint32_t parsedOffset = ps.GetBinaryReader()->GetPosition();
-            SeekToPersistHeader(ps);
-            if(!LooksLikePersistHeader(ps.GetBinaryReader()))
+            if(!LooksLikePersistHeader(ps.GetBinaryReader(), SaveFileFormat::GEngine))
             {
-                ps.GetBinaryReader()->Seek(parsedOffset);
+                SeekToPersistHeader(ps);
+                if(!LooksLikePersistHeader(ps.GetBinaryReader(), SaveFileFormat::RetailGK3))
+                {
+                    ps.GetBinaryReader()->Seek(parsedOffset);
+                }
             }
         }
 
-        persistHeaderLooksValid = LooksLikePersistHeader(ps.GetBinaryReader());
+        persistHeaderLooksValid =
+            LooksLikePersistHeader(ps.GetBinaryReader(), SaveFileFormat::GEngine) ||
+            LooksLikePersistHeader(ps.GetBinaryReader(), SaveFileFormat::RetailGK3);
     }
 };
 
@@ -183,7 +188,7 @@ struct PersistHeader
     // The thumbnail. Owned by this struct.
     std::unique_ptr<Texture> thumbnailTexture = nullptr;
 
-    void OnPersist(PersistState& ps)
+    void OnPersist(PersistState& ps, SaveFileFormat fileFormat = SaveFileFormat::GEngine)
     {
         if(ps.IsSaving())
         {
@@ -199,11 +204,14 @@ struct PersistHeader
             if(ReadPersistDescriptionLength(reader, descriptionLength))
             {
                 userDescription = reader->ReadString(descriptionLength);
-                SkipOptionalNullTerminator(reader);
+                if(fileFormat == SaveFileFormat::RetailGK3)
+                {
+                    SkipOptionalNullTerminator(reader);
+                }
             }
 
-            location = ReadSummaryString(reader);
-            timeblock = ReadSummaryString(reader);
+            location = ReadSummaryString(reader, fileFormat);
+            timeblock = ReadSummaryString(reader, fileFormat);
         }
 
         ps.Xfer("Score", score);
