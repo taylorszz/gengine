@@ -31,6 +31,18 @@ namespace
     const float kRowHeight = 17.0f;
 
     const int kMaxSavesOnSingleScreen = 21;
+
+    std::string GetSaveDisplayName(const SaveSummary& save)
+    {
+        if(save.isRetailSave)
+        {
+            // Add messaging to save game title to inform the player that legacy saved games listed are not supported for restoration.
+            // TODO: May want to disable Restore for this case or block subsequent saves after loading, as the current implementation will not restore inventory items, game flags/puzzle state, or actor positioning.
+            std::string result = "[Restore Unsupported] " + save.persistHeader.userDescription;
+            return result.substr(0, 32);
+        }
+        return save.persistHeader.userDescription;
+    }
 }
 
 SaveLoadScreen::SaveLoadScreen() : Actor("SaveLoadScreen", TransformType::RectTransform),
@@ -399,7 +411,7 @@ void SaveLoadScreen::PopulateSaveList(bool justShown)
         if(i < saves.size())
         {
             const SaveSummary& save = saves[i];
-            entry->nameLabel->SetText(save.persistHeader.userDescription);
+            entry->nameLabel->SetText(GetSaveDisplayName(save));
             entry->dayTimeLabel->SetText(gGameProgress.GetTimeblockDisplayName(save.persistHeader.timeblock));
             entry->scoreLabel->SetText(StringUtil::Format("%03i / %03i", save.persistHeader.score, save.persistHeader.maxScore));
         }
@@ -509,8 +521,8 @@ void SaveLoadScreen::ActivateTextInput(int listEntryIndex)
     }
     else
     {
-        // Show the previously entered text in text input.
-        mTextInput->SetText(mListEntries[listEntryIndex].nameLabel->GetText());
+        // Show the previously entered text in text input (use raw name, not the legacy prefix).
+        mTextInput->SetText(gSaveManager.GetSaves()[saveIndex].persistHeader.userDescription);
         mListEntries[listEntryIndex].nameLabel->SetText("");
     }
 

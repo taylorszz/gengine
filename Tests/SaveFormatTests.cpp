@@ -1,0 +1,83 @@
+#include "catch.hh"
+
+#include "BinaryReader.h"
+#include "SaveFormat.h"
+
+#include <cstdint>
+#include <cstring>
+#include <vector>
+
+namespace
+{
+    void AppendInt32(std::vector<uint8_t>& bytes, int32_t value)
+    {
+        bytes.push_back(static_cast<uint8_t>(value & 0xFF));
+        bytes.push_back(static_cast<uint8_t>((value >> 8) & 0xFF));
+        bytes.push_back(static_cast<uint8_t>((value >> 16) & 0xFF));
+        bytes.push_back(static_cast<uint8_t>((value >> 24) & 0xFF));
+    }
+
+    void AppendUInt32(std::vector<uint8_t>& bytes, uint32_t value)
+    {
+        AppendInt32(bytes, static_cast<int32_t>(value));
+    }
+
+    void AppendString32(std::vector<uint8_t>& bytes, const char* value)
+    {
+        const uint32_t length = static_cast<uint32_t>(strlen(value));
+        AppendUInt32(bytes, length);
+        for(uint32_t i = 0; i < length; ++i)
+        {
+            bytes.push_back(static_cast<uint8_t>(value[i]));
+        }
+    }
+}
+
+TEST_CASE("LooksLikePersistHeader accepts gengine summary prefix")
+{
+    std::vector<uint8_t> bytes;
+    AppendInt32(bytes, 1);
+    AppendString32(bytes, "Test Save");
+    AppendString32(bytes, "RC01");
+    AppendString32(bytes, "303P");
+    AppendInt32(bytes, 42);
+    AppendInt32(bytes, 100);
+    AppendInt32(bytes, 1);
+    AppendUInt32(bytes, 0);
+
+    BinaryReader reader(bytes.data(), static_cast<uint32_t>(bytes.size()));
+    REQUIRE(LooksLikePersistHeader(&reader));
+    REQUIRE(reader.GetPosition() == 0);
+}
+
+TEST_CASE("LooksLikePersistHeader accepts original GK3 summary prefix")
+{
+    std::vector<uint8_t> bytes;
+    AppendString32(bytes, "Start");
+    bytes.push_back(0); // Original GK3 null terminator after string bytes.
+    AppendString32(bytes, "r25");
+    bytes.push_back(0);
+    AppendString32(bytes, "110a");
+    bytes.push_back(0);
+    AppendInt32(bytes, 0);
+    AppendInt32(bytes, 965);
+    AppendInt32(bytes, 1);
+    AppendUInt32(bytes, 0);
+
+    BinaryReader reader(bytes.data(), static_cast<uint32_t>(bytes.size()));
+    REQUIRE(LooksLikePersistHeader(&reader));
+}
+
+TEST_CASE("GetPersistHeaderOffset matches original GK3 saves")
+{
+    REQUIRE(GetPersistHeaderOffset(232) == 0xF8);
+}
+
+TEST_CASE("DetectSaveFormatFromSaveId distinguishes retail magic")
+{
+    const char retailId[] = { 'S', 'a', 'v', 'e' };
+    const char gengineId[] = { 'S', 'A', 'V', 'E' };
+
+    REQUIRE(DetectSaveFormatFromSaveId(retailId) == SaveFileFormat::RetailGK3);
+    REQUIRE(DetectSaveFormatFromSaveId(gengineId) == SaveFileFormat::GEngine);
+}

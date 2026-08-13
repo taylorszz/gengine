@@ -54,6 +54,7 @@ class PersistState;
 struct SaveSummary
 {
     bool isQuickSave = false;
+    bool isRetailSave = false;
     std::string filePath;
     SaveHeader saveHeader;
     PersistHeader persistHeader;
@@ -114,6 +115,7 @@ private:
 
     void SaveInternal(const std::string& saveDescription);
     void LoadInternal(const std::string& loadPath);
+    void LoadRetailSummaryInternal(const std::string& loadPath, const PersistHeader& persistHeader);
 
     void OnPersist(PersistState& ps);
 };

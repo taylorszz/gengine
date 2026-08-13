@@ -11,6 +11,7 @@
 
 #include "PersistState.h"
 #include "PNGCodec.h"
+#include "SaveFormat.h"
 #include "Texture.h"
 #include "TextEncode.h"
 
@@ -42,18 +43,23 @@ struct SaveHeader
     // A number that starts at 1 and increments each time a save is made for the current game playthrough.
     int32_t sessionSerialId = 1;
 
-    // The date/time the save was made.
-    // It *appears* this was originally a Windows SYSTEMTIME struct.
-    // There's an extra 8 bytes in the binary that I have no idea about...
-    uint8_t unknown1[8];
-    uint16_t year;
-    uint16_t month;
-    uint16_t dayOfWeek;
-    uint16_t day;
-    uint16_t hour;
-    uint16_t minute;
-    uint16_t second;
-    uint16_t milliseconds;
+    // Legacy engine fields present in original GK3 saves immediately after exeMode.
+    uint8_t retailExeModeSuffix[8] = {};
+
+    // Additional legacy bytes between exeMode suffix and session serial in original GK3 saves.
+    uint8_t retailUnknown2[4] = {};
+
+    // Four legacy bytes before the SYSTEMTIME-like date/time fields in original GK3 saves.
+    uint8_t retailUnknown1[4] = {};
+
+    uint16_t year = 0;
+    uint16_t month = 0;
+    uint16_t dayOfWeek = 0;
+    uint16_t day = 0;
+    uint16_t hour = 0;
+    uint16_t minute = 0;
+    uint16_t second = 0;
+    uint16_t milliseconds = 0;
 
     // Name of the machine the save was made on, 32 chars max.
     char machineName[32] = "UNKNOWN-MACHINE";
@@ -64,21 +70,31 @@ struct SaveHeader
     // Copyright message.
     char copyright[100] = "Copyright © 1999 Sierra Studios. All rights reserved.";
 
-    void OnPersist(PersistState& ps)
-    {
-        ps.Xfer("Product ID", productId, 4);
-        ps.Xfer("Save ID", saveId, 4);
-        ps.Xfer("Save Version", saveVersion);
-        ps.Xfer("Save Header Size", saveHeaderSize);
+    // Which on-disk header layout was used to read this save.
+    SaveFileFormat fileFormat = SaveFileFormat::GEngine;
 
+    // Whether the reader is positioned at a plausible PersistHeader after loading.
+    bool persistHeaderLooksValid = false;
+
+    void ReadHeaderBody(PersistState& ps, SaveFileFormat format)
+    {
         ps.Xfer("ProductVersion", productVersion);
         ps.Xfer("Executable Build", exeBuildNumber);
         ps.Xfer("Executable Mode", exeMode);
 
-        ps.Xfer("Screen Width", screenWidth);
-        ps.Xfer("Screen Height", screenHeight);
-
-        ps.Xfer("Session Serial ID", sessionSerialId);
+        if(format == SaveFileFormat::RetailGK3)
+        {
+            ps.Xfer("Retail Exe Mode Suffix", retailExeModeSuffix, 8);
+            ps.Xfer("Retail Unknown 2", retailUnknown2, 4);
+            ps.Xfer("Session Serial ID", sessionSerialId);
+            ps.Xfer("Retail Unknown 1", retailUnknown1, 4);
+        }
+        else
+        {
+            ps.Xfer("Screen Width", screenWidth);
+            ps.Xfer("Screen Height", screenHeight);
+            ps.Xfer("Session Serial ID", sessionSerialId);
+        }
 
         ps.Xfer("Year", year);
         ps.Xfer("Month", month);
@@ -92,6 +108,57 @@ struct SaveHeader
         ps.Xfer("Machine Name", machineName, 32);
         ps.Xfer("User Name", userName, 32);
         ps.Xfer("Copyright Text", copyright, 100);
+    }
+
+    void SeekToPersistHeader(PersistState& ps)
+    {
+        ps.GetBinaryReader()->Seek(GetPersistHeaderOffset(saveHeaderSize));
+    }
+
+    void OnPersist(PersistState& ps)
+    {
+        if(ps.IsSaving())
+        {
+            fileFormat = SaveFileFormat::GEngine;
+            persistHeaderLooksValid = true;
+
+            ps.Xfer("Product ID", productId, 4);
+            ps.Xfer("Save ID", saveId, 4);
+            ps.Xfer("Save Version", saveVersion);
+            ps.Xfer("Save Header Size", saveHeaderSize);
+
+            ReadHeaderBody(ps, SaveFileFormat::GEngine);
+            return;
+        }
+
+        ps.Xfer("Product ID", productId, 4);
+        ps.Xfer("Save ID", saveId, 4);
+        ps.Xfer("Save Version", saveVersion);
+        ps.Xfer("Save Header Size", saveHeaderSize);
+
+        persistHeaderLooksValid = false;
+        fileFormat = DetectSaveFormatFromSaveId(saveId);
+
+        ReadHeaderBody(ps, fileFormat);
+
+        if(fileFormat == SaveFileFormat::RetailGK3)
+        {
+            // Original saves always place the summary block at 16 + saveHeaderSize.
+            SeekToPersistHeader(ps);
+        }
+        else
+        {
+            // gengine-native saves usually follow the parsed fields immediately, but fall back to
+            // the on-disk header size if a patched/original file reused the SAVE magic bytes.
+            const uint32_t parsedOffset = ps.GetBinaryReader()->GetPosition();
+            SeekToPersistHeader(ps);
+            if(!LooksLikePersistHeader(ps.GetBinaryReader()))
+            {
+                ps.GetBinaryReader()->Seek(parsedOffset);
+            }
+        }
+
+        persistHeaderLooksValid = LooksLikePersistHeader(ps.GetBinaryReader());
     }
 };
 
@@ -118,10 +185,27 @@ struct PersistHeader
 
     void OnPersist(PersistState& ps)
     {
-        ps.Xfer("GK3 Save Version", saveVersion);
-        ps.Xfer("User Description", userDescription);
-        ps.Xfer("Location", location);
-        ps.Xfer("TimeBlock", timeblock);
+        if(ps.IsSaving())
+        {
+            ps.Xfer("GK3 Save Version", saveVersion);
+            ps.Xfer("User Description", userDescription);
+            ps.Xfer("Location", location);
+            ps.Xfer("TimeBlock", timeblock);
+        }
+        else if(ps.IsLoading())
+        {
+            BinaryReader* reader = ps.GetBinaryReader();
+            uint32_t descriptionLength = 0;
+            if(ReadPersistDescriptionLength(reader, descriptionLength))
+            {
+                userDescription = reader->ReadString(descriptionLength);
+                SkipOptionalNullTerminator(reader);
+            }
+
+            location = ReadSummaryString(reader);
+            timeblock = ReadSummaryString(reader);
+        }
+
         ps.Xfer("Score", score);
         ps.Xfer("Max Score", maxScore);
         ps.Xfer("Last CD", cdNumber);
@@ -156,12 +240,27 @@ struct PersistHeader
         }
         else if(ps.IsLoading())
         {
+            static const uint32_t kMaxThumbnailSize = 1024 * 1024;
+
             uint32_t thumbnailSize = 0;
             ps.Xfer("Thumbnail-size", thumbnailSize);
 
-            if(thumbnailSize > 0)
+            if(thumbnailSize > 0 && thumbnailSize <= kMaxThumbnailSize)
             {
-                thumbnailTexture = std::unique_ptr<Texture>(new Texture(*ps.GetBinaryReader()));
+                BinaryReader* reader = ps.GetBinaryReader();
+                const uint32_t thumbnailStart = reader->GetPosition();
+                const uint16_t fileIdentifier = reader->ReadUShort();
+                reader->Seek(thumbnailStart);
+
+                if(fileIdentifier == 0x5089)
+                {
+                    thumbnailTexture = std::unique_ptr<Texture>(new Texture(*reader));
+                }
+                else
+                {
+                    // Misaligned thumbnail metadata - skip the declared blob rather than attempting PNG decode.
+                    reader->Skip(thumbnailSize);
+                }
             }
         }
     }

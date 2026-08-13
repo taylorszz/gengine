@@ -20,23 +20,39 @@ namespace
             }
         }
     };
-    LogFile logFile;
 
-    // A mutex for writing to the log. Ensures logging from multiple threads gives correct output.
-    std::mutex logMutex;
+    LogFile& GetLogFileHolder()
+    {
+        static LogFile logFile;
+        return logFile;
+    }
 
-    // A buffer to contain formatted text. Starts at 1KB in size, but will expand dynamically if needed.
-    std::string formatBuffer(1024, '\0');
+    // Function-local statics are initialized on first use, which avoids static initialization
+    // order issues when other globals (e.g. SaveManager) log during construction.
+    std::mutex& GetLogMutex()
+    {
+        static std::mutex logMutex;
+        return logMutex;
+    }
 
-    // A mutex for writing to the format buffer.
-    std::mutex formatMutex;
+    std::mutex& GetFormatMutex()
+    {
+        static std::mutex formatMutex;
+        return formatMutex;
+    }
+
+    std::string& GetFormatBuffer()
+    {
+        static std::string formatBuffer(1024, '\0');
+        return formatBuffer;
+    }
 }
 
 void Log(const char* message)
 {
-    std::lock_guard<std::mutex> lock(logMutex);
+    std::lock_guard<std::mutex> lock(GetLogMutex());
 
-    // Open log file if not yet opened.
+    LogFile& logFile = GetLogFileHolder();
     if(logFile.file == nullptr)
     {
         logFile.file = fopen("GK3.log", "w");
@@ -46,27 +62,33 @@ void Log(const char* message)
     printf("%s\n", message);
 
     // Log to file, adding a line break.
-    fprintf(logFile.file, "%s\n", message);
+    if(logFile.file != nullptr)
+    {
+        fprintf(logFile.file, "%s\n", message);
+    }
 }
 
 void Logf(const char* format, ...)
 {
-    std::lock_guard<std::mutex> lock(formatMutex);
+    std::lock_guard<std::mutex> lock(GetFormatMutex());
 
-    // Generate formatted string in format buffer.
+    std::string& formatBuffer = GetFormatBuffer();
+
     va_list args;
     va_start(args, format);
-    int writtenChars = vsnprintf(formatBuffer.data(), formatBuffer.length(), format, args);
+    const int requiredChars = vsnprintf(nullptr, 0, format, args);
     va_end(args);
 
-    // If trying to write a message too big for the format buffer, try again after increasing format buffer size.
-    // This should be rare, since the default format buffer size of 1KB is already pretty large!
-    if(writtenChars >= formatBuffer.length())
+    if(requiredChars < 0)
     {
-        formatBuffer.resize(writtenChars);
-        vsnprintf(formatBuffer.data(), formatBuffer.length(), format, args);
+        return;
     }
 
-    // Log the message.
+    formatBuffer.resize(static_cast<size_t>(requiredChars) + 1);
+
+    va_start(args, format);
+    vsnprintf(formatBuffer.data(), formatBuffer.size(), format, args);
+    va_end(args);
+
     Log(formatBuffer.c_str());
 }

@@ -28,6 +28,7 @@ target_include_directories(tests PRIVATE
     ../Source/Engine/IO/Streams
     ../Source/Engine/Math
     ../Source/Engine/Memory
+    ../Source/Engine/Persistence
     ../Source/Engine/Platform
     ../Source/Engine/Primitives
     ../Source/Engine/Rendering

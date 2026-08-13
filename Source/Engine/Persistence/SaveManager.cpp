@@ -2,6 +2,8 @@
 
 #include "ActionManager.h"
 #include "FileSystem.h"
+#include "Log.h"
+#include "SaveFormat.h"
 #include "GameProgress.h"
 #include "GameTimers.h"
 #include "GEngine.h"
@@ -241,12 +243,17 @@ void SaveManager::RescanSaveDirectory()
         SaveHeader saveHeader;
         saveHeader.OnPersist(ps);
 
-        //TODO: If we detect that this save file is not valid with the current version of the game (based on SaveHeader data), skip it.
+        if(!saveHeader.persistHeaderLooksValid)
+        {
+            Log(("Skipping save file with unrecognized format: " + path).c_str());
+            continue;
+        }
 
         // Create save summary entry, also loading in the persist header data (which contains save description, location, and score).
         mSaves.emplace_back();
         mSaves.back().filePath = path;
         mSaves.back().saveHeader = saveHeader;
+        mSaves.back().isRetailSave = saveHeader.fileFormat == SaveFileFormat::RetailGK3;
         mSaves.back().persistHeader.OnPersist(ps);
 
         // We do allow saves that don't use the standard naming convention (saveXXXX.gk3).
@@ -388,6 +395,32 @@ void SaveManager::SaveInternal(const std::string& saveDescription)
     std::sort(mSaves.begin(), mSaves.end(), SortSaves());
 }
 
+void SaveManager::LoadRetailSummaryInternal(const std::string& loadPath, const PersistHeader& persistHeader)
+{
+    Logf("Loading retail GK3 save using summary metadata only (location/timeblock/score): %s", loadPath.c_str());
+
+    const std::string location = persistHeader.location;
+    const std::string timeblockStr = persistHeader.timeblock;
+    const int score = persistHeader.score;
+
+    gSceneManager.UnloadScene([location, timeblockStr, score, loadPath]() {
+        gLocationManager.SetLocation(location);
+        gGameProgress.SetTimeblock(Timeblock(timeblockStr));
+        gGameProgress.SetScore(score);
+
+        gSceneManager.LoadScene(location, [loadPath]() {
+            Scene* scene = gSceneManager.GetScene();
+            if(scene != nullptr)
+            {
+                // No scene state exists in the original save blob; use Enter to place actors.
+                scene->Enter();
+            }
+
+            LOG_GENERIC("Loaded retail GK3 save file %s.", loadPath.c_str());
+        }, false);
+    });
+}
+
 void SaveManager::LoadInternal(const std::string& loadPath)
 {
     mLoadPersistState = new PersistState(loadPath.c_str(), PersistFormat::Binary, PersistMode::Load);
@@ -403,6 +436,15 @@ void SaveManager::LoadInternal(const std::string& loadPath)
     // Read past persist header.
     PersistHeader persistHeader;
     persistHeader.OnPersist(*mLoadPersistState);
+
+    // Retail GK3 saves use a completely different game-state blob. Only the summary metadata is compatible.
+    if(saveHeader.fileFormat == SaveFileFormat::RetailGK3)
+    {
+        LoadRetailSummaryInternal(loadPath, persistHeader);
+        delete mLoadPersistState;
+        mLoadPersistState = nullptr;
+        return;
+    }
 
     //TODO: If we can detect that the file is corrupt or not the right type or other nefarious things, early out.
 
