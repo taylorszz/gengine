@@ -4,6 +4,7 @@
 #include "Actor.h"
 #include "Animation.h"
 #include "Animator.h"
+#include "BSP.h"
 #include "Camera.h"
 #include "CharacterManager.h"
 #include "Debug.h"
@@ -383,7 +384,7 @@ void Walker::OnUpdate(float deltaTime)
             if(AdvancePath())
             {
                 // In this case, we want to skip all follow path bits and go right to "follow path end".
-                while(GetCurrentWalkOp() != WalkOp::FollowPathEnd)
+                while(!mWalkActions.empty() && GetCurrentWalkOp() != WalkOp::FollowPathEnd)
                 {
                     mWalkActions.pop_back();
                 }
@@ -398,7 +399,17 @@ void Walker::OnUpdate(float deltaTime)
         }
         else if(currentWalkOp == WalkOp::FollowPathStartTurnLeft || currentWalkOp == WalkOp::FollowPathStartTurnRight)
         {
-            if(!AdvancePath())
+            // Same as FollowPathStart: a short path can finish during the turn-start anim.
+            // Leaving the op here with an empty path never reaches FollowPathEnd, so the sheep wait never ends.
+            if(AdvancePath())
+            {
+                while(!mWalkActions.empty() && GetCurrentWalkOp() != WalkOp::FollowPathEnd)
+                {
+                    mWalkActions.pop_back();
+                }
+                NextAction();
+            }
+            else
             {
                 // HACK: Wait until the "turn" anim has the character put its foot down before starting to turn to the target.
                 // About 0.66s seems to look OK, but could probably be finessed a bit.
@@ -487,6 +498,8 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
 
     // Save whether frustum path skipping is allowed for this walk.
     mAllowFrustumPathSkip = allowFrustumPathSkip;
+    gReportManager.Log("Generic", StringUtil::Format("WalkTo frustumSkip=%d autoscript=%d exact=%d to=(%.1f, %.1f)",
+        allowFrustumPathSkip ? 1 : 0, fromAutoscript ? 1 : 0, mustReachDestination ? 1 : 0, position.x, position.z));
 
     // Save finish callback.
     mFinishedPathCallback = finishCallback;
@@ -526,7 +539,21 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
     // Do we need to walk?
     if(!AtPosition(walkPosition))
     {
+        // A finished walk can leave its cycle running. Stop that only when the walker is
+        // idle or turning: the new plan calls NextAction and starts the anim it needs.
+        // FollowPath / FollowPathStart do not. They wait for the anim already playing to
+        // finish and advance the plan. Stopping it here drops that callback, the new
+        // walk never starts, and the sheep wait (the loading cursor) never completes.
+        // Do not teleport to mFinalPosition either. That is the previous walk's goal, and
+        // a later click near it was warping Gabe there and then hanging the same way.
+        if(currentWalkOp == WalkOp::None || currentWalkOp == WalkOp::TurnToFace)
+        {
+            StopAllWalkAnimations();
+        }
+
         mPath.clear();
+        mHasPrevWalkPosition = false;
+        mTrackingGoalDist = false;
 
         // Attempt to find a path between current position and walk position.
         Vector3 startPos = GetOwner()->GetPosition();
@@ -1079,16 +1106,70 @@ int Walker::FindEarliestPathNodeInsideActiveTriggerRegion(Vector3& outEnterTrigg
     return earliestPathIndex;
 }
 
+// Name of the first non-floor BSP object a hip-height segment hits, in either direction.
+// Empty when the segment misses, or the only hit is the floor. Front faces only, so both directions are required.
+static std::string BlockingSolidOnSegment(BSP* bsp, const Vector3& from, const Vector3& to, float hipHeight, const std::string& floorName)
+{
+    if(bsp == nullptr) { return std::string(); }
+
+    Vector3 lift(0.0f, hipHeight, 0.0f);
+    Vector3 start = from + lift;
+    Vector3 end = to + lift;
+    Vector3 delta = end - start;
+    float length = delta.GetLength();
+    if(length <= 0.001f) { return std::string(); }
+
+    Vector3 direction = delta / length;
+    auto hitName = [&](const Vector3& origin, const Vector3& rayDir) -> std::string
+    {
+        RaycastHit hit;
+        if(!bsp->RaycastNearest(Ray(origin, rayDir), hit)) { return std::string(); }
+        // The ray is infinite. Only a hit that actually lies on this segment counts.
+        if(hit.t < -0.01f || hit.t > length + 0.01f) { return std::string(); }
+        if(StringUtil::EqualsIgnoreCase(hit.name, floorName)) { return std::string(); }
+        return hit.name;
+    };
+
+    std::string forwardHit = hitName(start, direction);
+    if(!forwardHit.empty()) { return forwardHit; }
+    return hitName(end, -direction);
+}
+
+// True when the floor step from->to passes within maxMiss of goal. A walk cycle can jump
+// the 2-unit arrival radius and keep going; the closest point on the step still counts.
+static bool StepPassesNearGoal(const Vector3& from, const Vector3& to, const Vector3& goal, float maxMiss, float& outMiss)
+{
+    Vector3 step = to - from;
+    step.y = 0.0f;
+    const float stepLenSq = step.GetLengthSq();
+    if(stepLenSq <= 1.0f) { return false; }
+
+    Vector3 toGoal = goal - from;
+    toGoal.y = 0.0f;
+    const float t = Vector3::Dot(toGoal, step) / stepLenSq;
+    if(t < 0.0f || t > 1.0f) { return false; }
+
+    Vector3 miss = goal - (from + step * t);
+    miss.y = 0.0f;
+    outMiss = miss.GetLength();
+    return outMiss <= maxMiss;
+}
+
 bool Walker::SkipPathNodesOutsideFrustum()
 {
     // Ok, we have a path (in mPath) that we can follow.
     // But if 90% of the path is behind the camera, the walker can just skip to the node right before the camera and walk from there!
 
     // Skipping path nodes outside the view frustum is mainly meant for user-initiated walk actions.
-    // Don't do this for AI walkers (autoscript), action approach walks, or if this isn't ego.
+    // Don't do this for AI walkers (autoscript), callers that opted out, or if this isn't ego.
     if(mFromAutoscript || mGKOwner != gSceneManager.GetScene()->GetEgo() || mPath.empty() || !mAllowFrustumPathSkip)
     {
-        //printf("Early out skip path nodes - not ego, from autoscript, or path is empty.\n");
+        gReportManager.Log("Generic", StringUtil::Format("SkipFrustum refuse early autoscript=%d ego=%d empty=%d allow=%d path=%d",
+            mFromAutoscript ? 1 : 0,
+            (gSceneManager.GetScene() != nullptr && mGKOwner == gSceneManager.GetScene()->GetEgo()) ? 1 : 0,
+            mPath.empty() ? 1 : 0,
+            mAllowFrustumPathSkip ? 1 : 0,
+            static_cast<int>(mPath.size())));
         return false;
     }
     //printf("Path size is %zu.\n", mPath.size());
@@ -1122,22 +1203,147 @@ bool Walker::SkipPathNodesOutsideFrustum()
         //AABB pathAabb = AABB::FromCenterAndExtents(center, extents);
         //check aabb intersects frustrum...
     }
-    //printf("First path node in frustum is %d\n", firstInFrustumIndex);
+    gReportManager.Log("Generic", StringUtil::Format("SkipFrustum path=%d firstIn=%d",
+        static_cast<int>(mPath.size()), firstInFrustumIndex));
 
-    // If the entire path is inside the frustum, we can't skip anything - early out.
-    if(firstInFrustumIndex == mPath.size() - 1)
+    // He is already on camera and the goal is on camera, a short distance away.
+    // This is the walk into the door before the animation. Warping would put him back
+    // outside the frame, and the animation would play with him gone.
+    if(mCharConfig != nullptr && !mPath.empty())
     {
-        //printf("Early out skip path nodes - the first path node is in the frustum, so nothing can be skipped.\n");
-        return false;
+        const float bodyHeight = mCharConfig->walkerHeight + mCharConfig->shoeThickness;
+        auto bodyInFrustum = [&](const Vector3& feet) -> bool
+        {
+            return Intersect::TestFrustumLineSegment(frustum, LineSegment(feet, feet + Vector3::UnitY * bodyHeight));
+        };
+
+        Vector3 toGoal = mPath.front() - mGKOwner->GetPosition();
+        toGoal.y = 0.0f;
+        const float kInViewApproachDist = 160.0f;
+        if(toGoal.GetLengthSq() <= kInViewApproachDist * kInViewApproachDist
+            && bodyInFrustum(mGKOwner->GetPosition())
+            && bodyInFrustum(mPath.front()))
+        {
+            gReportManager.Log("Generic", StringUtil::Format("SkipFrustum refuse in-view-approach dist=%.1f", toGoal.GetLength()));
+            return false;
+        }
+    }
+
+    // The node Gabriel is standing on is often inside the camera, because the camera is on him.
+    // That used to cancel the skip for the whole path. Keep scanning toward the destination:
+    // if the walk leaves the view and never comes back, warp to the destination.
+    const int startIndex = static_cast<int>(mPath.size()) - 1;
+    if(firstInFrustumIndex == startIndex && mCharConfig != nullptr)
+    {
+        auto nodeInFrustum = [&](int index) -> bool
+        {
+            Vector3 headPos = mPath[index] + Vector3::UnitY * (mCharConfig->walkerHeight + mCharConfig->shoeThickness);
+            return Intersect::TestFrustumLineSegment(frustum, LineSegment(mPath[index], headPos));
+        };
+
+        int firstOutside = -1;
+        for(int i = startIndex - 1; i >= 0; --i)
+        {
+            if(!nodeInFrustum(i))
+            {
+                firstOutside = i;
+                break;
+            }
+        }
+        if(firstOutside < 0)
+        {
+            gReportManager.Log("Generic", "SkipFrustum refuse all-in-view");
+            return false;
+        }
+
+        int reentry = -1;
+        for(int i = firstOutside - 1; i >= 0; --i)
+        {
+            if(nodeInFrustum(i))
+            {
+                reentry = i;
+                break;
+            }
+        }
+        if(reentry < 0)
+        {
+            // Destination stays off camera. Warp there, same as a fully off-screen path.
+            firstInFrustumIndex = -1;
+            gReportManager.Log("Generic", StringUtil::Format("SkipFrustum offscreen-dest outsideFrom=%d", firstOutside));
+        }
+        else
+        {
+            // The path comes back into view further along. Land just before that node.
+            firstInFrustumIndex = reentry;
+            gReportManager.Log("Generic", StringUtil::Format("SkipFrustum reenter at=%d outsideFrom=%d", reentry, firstOutside));
+        }
     }
 
     // We now know the first node index in the frustum. From here, there are two options:
-    // 1) No node is in the view frustum (index will be -1). In this case, we can teleport directly to the final node.
-    // 2) Some node is in the view frustum, but we can't teleport directly there - we must go to one *BEFORE* to avoid character popping onto screen.
-    int lastNeededNodeIndex = firstInFrustumIndex == -1 ? 0 : firstInFrustumIndex + 1;
+    // 1) No node is in the view frustum (index will be -1). Teleport to the final node. No geometry test.
+    // 2) Some node is in the view frustum. Land on the node just outside the view, unless the segment from
+    //    there into the frame crosses a solid the destination does not also hit. Step that landing back
+    //    along nodes that are still outside the frustum. If every such segment is blocked, keep today's
+    //    landing anyway so the off-camera prefix is still skipped.
+    int lastNeededNodeIndex = 0;
+    if(firstInFrustumIndex >= 0)
+    {
+        const int fallbackLanding = firstInFrustumIndex + 1;
+        lastNeededNodeIndex = fallbackLanding;
+
+        if(fallbackLanding < startIndex && mPath.size() >= 2 && mCharConfig != nullptr)
+        {
+            Scene* scene = gSceneManager.GetScene();
+            BSP* bsp = scene != nullptr ? scene->GetBSP() : nullptr;
+            std::string floorName;
+            if(scene != nullptr && scene->GetSceneData() != nullptr)
+            {
+                floorName = scene->GetSceneData()->GetFloorModelName();
+            }
+
+            const float hipHeight = mCharConfig->walkerHeight * 0.5f;
+            const std::string allowedName = BlockingSolidOnSegment(bsp, mPath[1], mPath[0], hipHeight, floorName);
+
+            int landing = fallbackLanding;
+            while(landing > 0 && landing < startIndex)
+            {
+                const std::string hitName = BlockingSolidOnSegment(bsp, mPath[landing], mPath[landing - 1], hipHeight, floorName);
+                const bool blocked = !hitName.empty() && !StringUtil::EqualsIgnoreCase(hitName, allowedName);
+                if(blocked)
+                {
+                    gReportManager.Log("Generic", StringUtil::Format("SkipFrustum block landing=%d hit=%s allowed=%s",
+                        landing, hitName.c_str(), allowedName.c_str()));
+                }
+                if(!blocked)
+                {
+                    lastNeededNodeIndex = landing;
+                    break;
+                }
+
+                // One node back toward the start. Stop at the start node itself (nothing would be skipped)
+                // and don't step onto a node already inside the frustum.
+                const int next = landing + 1;
+                if(next >= startIndex || next <= firstInFrustumIndex)
+                {
+                    break;
+                }
+                landing = next;
+            }
+        }
+    }
+
+    // Popping nothing leaves dirFromLastPoppedNode uninitialized, and there is no skip to do.
+    if(lastNeededNodeIndex >= static_cast<int>(mPath.size()) - 1)
+    {
+        gReportManager.Log("Generic", StringUtil::Format("SkipFrustum refuse no-pop landing=%d path=%d",
+            lastNeededNodeIndex, static_cast<int>(mPath.size())));
+        return false;
+    }
+    gReportManager.Log("Generic", StringUtil::Format("SkipFrustum warp landing=%d path=%d firstIn=%d",
+        lastNeededNodeIndex, static_cast<int>(mPath.size()), firstInFrustumIndex));
 
     // Remove all nodes that we don't need from the path.
-    Vector3 dirFromLastPoppedNode;
+    Vector3 dirFromLastPoppedNode = Vector3::Zero;
     for(int i = mPath.size() - 1; i > lastNeededNodeIndex; --i)
     {
         Vector3 currentPathPos = mPath.back();
@@ -1148,11 +1354,19 @@ bool Walker::SkipPathNodesOutsideFrustum()
         mPath.pop_back();
     }
 
-    // Calculate skip heading.
-    // If we're skipping right to the end, and there's a "turn to face" op, use the turn to face direction.
-    // Otherwise, use the calculated direction from earlier.
+    // Face the step that is still left to walk, so the walk anim carries him into frame
+    // toward the door. The skipped approach often arrives at this node facing another way.
     Heading warpHeading = Heading::None;
-    if(firstInFrustumIndex == -1 && (!mWalkActions.empty() && mWalkActions.front() == WalkOp::TurnToFace))
+    if(mPath.size() >= 2)
+    {
+        Vector3 toNext = mPath[mPath.size() - 2] - mPath.back();
+        toNext.y = 0.0f;
+        if(toNext.GetLengthSq() > 0.001f)
+        {
+            warpHeading = Heading::FromDirection(toNext);
+        }
+    }
+    else if(!mWalkActions.empty() && mWalkActions.front() == WalkOp::TurnToFace)
     {
         warpHeading = Heading::FromDirection(mTurnToFaceDir);
     }
@@ -1171,11 +1385,38 @@ bool Walker::SkipPathNodesOutsideFrustum()
     // Do the skip!
     mGKOwner->SetPosition(mPath.back());
     mGKOwner->SetHeading(warpHeading);
+    mPrevWalkPosition = mGKOwner->GetPosition();
+    mHasPrevWalkPosition = true;
+    NoteGoalDistance(mGKOwner->GetPosition());
+
+    // A fully off-screen path, or a very short handoff, lands on the destination.
+    // Do not leave the walk cycle running or it carries him back out of the frame.
+    if(lastNeededNodeIndex == 0)
+    {
+        StopAllWalkAnimations();
+        mPath.clear();
+        mTrackingGoalDist = false;
+    }
     return true;
 }
 
 bool Walker::AdvancePath()
 {
+    const Vector3 curr = mGKOwner->GetPosition();
+    // The goal only counts as reached inside 2 units. One walk-cycle step can jump clear
+    // over that, and the landing node may still be on the path. If this step's line passes
+    // near the goal, the walk is done.
+    if(!mPath.empty() && mHasPrevWalkPosition && mWalkToSeeTarget == nullptr)
+    {
+        float miss = 0.0f;
+        if(StepPassesNearGoal(mPrevWalkPosition, curr, mPath.front(), 36.0f, miss))
+        {
+            gReportManager.Log("Generic", StringUtil::Format("SkipFrustum passed-goal miss=%.1f", miss));
+            mGKOwner->SetPosition(mPath.front());
+            mPath.clear();
+        }
+    }
+
     if(!mPath.empty())
     {
         //Debug::DrawLine(GetOwner()->GetPosition(), mPath.back(), Color32::White);
@@ -1202,8 +1443,137 @@ bool Walker::AdvancePath()
         }
     }
 
+    mPrevWalkPosition = curr;
+    mHasPrevWalkPosition = true;
+
     // Return whether path is completed.
     return mPath.empty();
+}
+
+void Walker::NoteGoalDistance(const Vector3& position)
+{
+    if(mPath.empty() || mWalkToSeeTarget != nullptr) { return; }
+
+    Vector3 toGoal = mPath.front() - position;
+    toGoal.y = 0.0f;
+    const float dist = toGoal.GetLength();
+
+    // Only the final approach. A long path can wander without having passed the goal.
+    if(!mTrackingGoalDist)
+    {
+        if(dist <= 100.0f)
+        {
+            mTrackingGoalDist = true;
+            mClosestGoalDist = dist;
+            mGoalTrackStart = dist;
+        }
+        return;
+    }
+
+    if(dist < mClosestGoalDist)
+    {
+        mClosestGoalDist = dist;
+    }
+}
+
+void Walker::ArriveAtGoal()
+{
+    if(mArrivingAtGoal || mPath.empty() || mWalkToSeeTarget != nullptr) { return; }
+
+    const Vector3 goal = mPath.front();
+    gReportManager.Log("Generic", StringUtil::Format("Walk arrive-goal from=(%.1f, %.1f) goal=(%.1f, %.1f) closest=%.1f",
+        mGKOwner->GetPosition().x, mGKOwner->GetPosition().z, goal.x, goal.z, mClosestGoalDist));
+
+    mArrivingAtGoal = true;
+    StopAllWalkAnimations();
+    mGKOwner->SetPosition(goal);
+    mPath.clear();
+    mHasPrevWalkPosition = false;
+    mTrackingGoalDist = false;
+
+    while(!mWalkActions.empty())
+    {
+        WalkOp op = mWalkActions.back();
+        if(op == WalkOp::FollowPathEnd || op == WalkOp::TurnToFace) { break; }
+        mWalkActions.pop_back();
+    }
+    if(GetCurrentWalkOp() == WalkOp::FollowPathEnd || GetCurrentWalkOp() == WalkOp::None)
+    {
+        // None means the plan had no end op left. Still finish, or the sheep wait hangs.
+        NextAction();
+    }
+    mArrivingAtGoal = false;
+}
+
+void Walker::CatchGoalAfterRootMotion()
+{
+    if(mArrivingAtGoal || mWalkToSeeTarget != nullptr || mPath.empty()) { return; }
+
+    WalkOp currentWalkOp = GetCurrentWalkOp();
+    if(currentWalkOp != WalkOp::FollowPath
+        && currentWalkOp != WalkOp::FollowPathStart
+        && currentWalkOp != WalkOp::FollowPathStartTurnLeft
+        && currentWalkOp != WalkOp::FollowPathStartTurnRight)
+    {
+        return;
+    }
+
+    const Vector3 curr = mGKOwner->GetPosition();
+
+    // The walk logic can already be on its ending turn while the cycle is still playing.
+    // That cycle is what carries him from the door to the back of the room.
+    if(currentWalkOp == WalkOp::FollowPathEnd || currentWalkOp == WalkOp::TurnToFace)
+    {
+        Vector3 drift = curr - mFinalPosition;
+        drift.y = 0.0f;
+        if(drift.GetLengthSq() > 30.0f * 30.0f)
+        {
+            gReportManager.Log("Generic", StringUtil::Format("Walk end-snap from=(%.1f, %.1f) goal=(%.1f, %.1f)",
+                curr.x, curr.z, mFinalPosition.x, mFinalPosition.z));
+            StopAllWalkAnimations();
+            mGKOwner->SetPosition(mFinalPosition);
+        }
+        return;
+    }
+
+    float miss = 0.0f;
+    if(mHasPrevWalkPosition && StepPassesNearGoal(mPrevWalkPosition, curr, mPath.front(), 36.0f, miss))
+    {
+        gReportManager.Log("Generic", StringUtil::Format("Walk catch-goal miss=%.1f from=(%.1f, %.1f) goal=(%.1f, %.1f)",
+            miss, curr.x, curr.z, mPath.front().x, mPath.front().z));
+        ArriveAtGoal();
+        return;
+    }
+
+    // Final approach only. A longer path is allowed to move away from the goal to go around something.
+    if(mPath.size() > 2)
+    {
+        mTrackingGoalDist = false;
+    }
+    else
+    {
+        const float previousClosest = mClosestGoalDist;
+        const bool wasTracking = mTrackingGoalDist;
+        NoteGoalDistance(curr);
+        if(mTrackingGoalDist && !mPath.empty())
+        {
+            Vector3 toGoal = mPath.front() - curr;
+            toGoal.y = 0.0f;
+            const float dist = toGoal.GetLength();
+            // A long walk-in can finish once he's a step from the door. A short walk into a
+            // new camera is only that last step, so let it play out.
+            const bool closeEnough = mGoalTrackStart >= 40.0f && dist <= 12.0f;
+            const bool walkedPast = wasTracking && dist > previousClosest + 30.0f;
+            if(closeEnough || walkedPast)
+            {
+                ArriveAtGoal();
+                return;
+            }
+        }
+    }
+
+    mPrevWalkPosition = curr;
+    mHasPrevWalkPosition = true;
 }
 
 float Walker::GetWalkTurnSpeed(const Vector3& toNext)

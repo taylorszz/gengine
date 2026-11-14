@@ -47,6 +47,7 @@ void Log(const char* message)
 
     // Log to file, adding a line break.
     fprintf(logFile.file, "%s\n", message);
+    fflush(logFile.file);
 }
 
 void Logf(const char* format, ...)

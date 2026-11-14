@@ -111,6 +111,7 @@ public:
     void SetWalkOverride(const std::function<void()>& callback) { mWalkOverrideCallback = callback; }
 
     SceneData* GetSceneData() const { return mSceneData; }
+    BSP* GetBSP() const;
     Animator* GetAnimator() const { return mAnimator; }
     SoundtrackPlayer* GetSoundtrackPlayer() const { return mSoundtrackPlayer; }
     GameCamera* GetCamera() const { return mCamera; }
@@ -199,7 +200,6 @@ private:
     GKActor* CreateSceneActor(const SceneActor* sceneActor);
 
     void ApplyAmbientLightColorToActors();
-    BSP* GetBSP() const;
     void ExecuteAction(const Action* action);
 };
 

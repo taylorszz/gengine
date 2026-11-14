@@ -48,6 +48,10 @@ public:
     void SkipToEnd(bool alsoSkipWalkEndAnim = false);
     void StopWalk();
 
+    // Root motion can step past the goal between walker updates. Put him back on the goal
+    // before that frame is drawn.
+    void CatchGoalAfterRootMotion();
+
     bool AtPosition(const Vector3& position, float maxDistance = kAtNodeDist);
     bool IsWalking() const { return !mWalkActions.empty(); }
     bool IsWalkingExceptTurn() const { return IsWalking() && mWalkActions.back() != WalkOp::TurnToFace; }
@@ -120,6 +124,18 @@ private:
     // This usually matches mPath.front(), but kept separate so we can use it after the path has been followed.
     Vector3 mFinalPosition;
 
+    // Previous floor position while following a path, so a long animation step can still
+    // be seen to pass the goal instead of walking off it.
+    Vector3 mPrevWalkPosition = Vector3::Zero;
+    bool mHasPrevWalkPosition = false;
+
+    // Closest horizontal distance to the goal during the final approach. Root motion that
+    // walks past the goal increases this, which is how the walk gets stopped.
+    float mClosestGoalDist = 0.0f;
+    float mGoalTrackStart = 0.0f;
+    bool mTrackingGoalDist = false;
+    bool mArrivingAtGoal = false;
+
     // The facing direction to use in the TurnToFace state.
     Vector3 mTurnToFaceDir = Vector3::UnitX;
 
@@ -140,7 +156,7 @@ private:
     // Only use case is the demon in the final fight so far.
     bool mAllowWalkSkip = true;
 
-    // If false, the walker must follow the full path (e.g. when walking to an animation start pose).
+    // If false, this walk follows the full path instead of skipping nodes outside the camera.
     bool mAllowFrustumPathSkip = true;
 
     // REGION SUPPORT
@@ -164,6 +180,8 @@ private:
     bool SkipPathNodesOutsideFrustum();
 
     bool AdvancePath();
+    void ArriveAtGoal();
+    void NoteGoalDistance(const Vector3& position);
 
     float GetWalkTurnSpeed(const Vector3& toNext);
     bool TurnToFace(float deltaTime, const Vector3& desiredDir, float turnSpeed);

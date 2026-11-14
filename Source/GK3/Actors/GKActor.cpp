@@ -388,7 +388,7 @@ void GKActor::WalkToAnimationStart(Animation* anim, const std::function<void()>&
 
     // Walk to that position/heading.
     InterruptFidget(false, [this, walkPos, heading, finishCallback](){
-        mWalker->WalkToExact(walkPos, heading, finishCallback, false);
+        mWalker->WalkToExact(walkPos, heading, finishCallback);
     });
 
     // To visualize walk position/heading.
@@ -654,6 +654,13 @@ void GKActor::OnLateUpdate(float deltaTime)
 
     // Set actor position/rotation to match model's floor position/rotation.
     SyncActorToModelPositionAndRotation();
+
+    // The walk cycle's root motion is applied by the sync above, after the walker has
+    // already checked arrival. Pull back onto the goal before this frame is drawn.
+    if(mWalker != nullptr)
+    {
+        mWalker->CatchGoalAfterRootMotion();
+    }
 
     // Have the blob shadow always be underneath the model's floor position.
     // Move the shadow up slightly to avoid z-fighting with floor (or rendering under floor).
