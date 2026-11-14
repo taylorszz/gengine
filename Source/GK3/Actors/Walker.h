@@ -156,7 +156,7 @@ private:
     // Only use case is the demon in the final fight so far.
     bool mAllowWalkSkip = true;
 
-    // If false, this walk follows the full path instead of skipping nodes outside the camera.
+    // If false, the walker must follow the full path (e.g. when walking to an animation start pose).
     bool mAllowFrustumPathSkip = true;
 
     // REGION SUPPORT

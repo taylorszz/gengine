@@ -388,7 +388,7 @@ void GKActor::WalkToAnimationStart(Animation* anim, const std::function<void()>&
 
     // Walk to that position/heading.
     InterruptFidget(false, [this, walkPos, heading, finishCallback](){
-        mWalker->WalkToExact(walkPos, heading, finishCallback);
+        mWalker->WalkToExact(walkPos, heading, finishCallback, false);
     });
 
     // To visualize walk position/heading.
