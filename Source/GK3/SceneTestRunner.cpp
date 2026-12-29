@@ -11,6 +11,7 @@
 #include "GKActor.h"
 #include "GKObject.h"
 #include "GMath.h"
+#include "Heading.h"
 #include "LineSegment.h"
 #include "Loader.h"
 #include "LocationManager.h"
@@ -31,6 +32,8 @@ namespace
     {
         ChurchDoor,
         JeanDesk,
+        OnCameraWarp,
+        WaitedHang,
         Finished
     };
 
@@ -54,8 +57,12 @@ namespace
     bool sActionStarted = false;
     bool sEgoEnteredView = false;
     bool sSawWalk = false;
+    bool sWalkCallbackFired = false;
+    bool sSecondWalkIssued = false;
     Vector3 sLastEgoPosition;
     bool sHaveLastEgoPosition = false;
+    Vector3 sWalkStartPosition;
+    Vector3 sWalkDestPosition;
 
     const uint32_t kLoadTimeoutMs = 60000;
     const uint32_t kActionTimeoutMs = 90000;
@@ -63,6 +70,36 @@ namespace
 
     // Camera over the lobby desk, facing Jean, matching the issue 72 repro.
     const Vector3 kJeanCamera(400.0f, 50.0f, 255.0f);
+
+    // Open lobby floor. The camera looks at Gabe from the south, so a walk further south
+    // leaves the view and the destination stays off camera.
+    const Vector3 kLobbyWalkStart(80.0f, 0.0f, 400.0f);
+    const Vector3 kLobbyWalkCamera(80.0f, 40.0f, 340.0f);
+    const Vector3 kLobbyOffCameraDest(80.0f, 0.0f, 220.0f);
+    const uint32_t kHangTimeoutMs = 8000;
+
+    bool IsLobbyTest()
+    {
+        return sTest == TestId::JeanDesk || sTest == TestId::OnCameraWarp || sTest == TestId::WaitedHang;
+    }
+
+    void LookAt(Scene* scene, const Vector3& cameraPos, const Vector3& target, float pitch)
+    {
+        GameCamera* gameCamera = scene->GetCamera();
+        Vector3 toTarget = target - cameraPos;
+        gameCamera->SetPosition(cameraPos);
+        gameCamera->SetAngle(Math::Atan2(toTarget.x, toTarget.z), pitch);
+    }
+
+    void PlaceEgo(Scene* scene, const Vector3& desired)
+    {
+        GKActor* ego = scene->GetEgo();
+        WalkerBoundary* boundary = scene->GetSceneData()->GetWalkerBoundary();
+        Vector3 pos = boundary->FindNearestWalkablePosition(desired);
+        pos.y = scene->GetFloorY(pos);
+        ego->SetPosition(pos);
+        ego->SnapToFloor();
+    }
 
     void Fail(const char* reason)
     {
@@ -82,19 +119,32 @@ namespace
         if(sTest == TestId::ChurchDoor)
         {
             sTest = TestId::JeanDesk;
-            sPhase = Phase::LoadScene;
-            sPhaseStartMs = SDL_GetTicks();
-            sSettleFrames = 0;
-            sSetupApplied = false;
-            sActionStarted = false;
-            sEgoEnteredView = false;
-            sSawWalk = false;
-            sHaveLastEgoPosition = false;
+        }
+        else if(sTest == TestId::JeanDesk)
+        {
+            sTest = TestId::OnCameraWarp;
+        }
+        else if(sTest == TestId::OnCameraWarp)
+        {
+            sTest = TestId::WaitedHang;
+        }
+        else
+        {
+            sExitCode = 0;
+            sPhase = Phase::Done;
             return;
         }
 
-        sExitCode = 0;
-        sPhase = Phase::Done;
+        sPhase = Phase::LoadScene;
+        sPhaseStartMs = SDL_GetTicks();
+        sSettleFrames = 0;
+        sSetupApplied = false;
+        sActionStarted = false;
+        sEgoEnteredView = false;
+        sSawWalk = false;
+        sWalkCallbackFired = false;
+        sSecondWalkIssued = false;
+        sHaveLastEgoPosition = false;
     }
 
     bool TimedOut(uint32_t timeoutMs)
@@ -158,7 +208,11 @@ namespace
         {
             return scene->GetSceneObjectByNoun("OFFICE_DOOR") != nullptr;
         }
-        return scene->GetActorByNoun("JEAN") != nullptr;
+        if(sTest == TestId::JeanDesk)
+        {
+            return scene->GetActorByNoun("JEAN") != nullptr;
+        }
+        return true;
     }
 
     bool GabeEnteredDesk(Scene* scene, GKActor* ego)
@@ -184,6 +238,8 @@ namespace
         sActionStarted = false;
         sEgoEnteredView = false;
         sSawWalk = false;
+        sWalkCallbackFired = false;
+        sSecondWalkIssued = false;
         sHaveLastEgoPosition = false;
     }
 }
@@ -223,9 +279,20 @@ void SceneTestRunner::Update()
 
     if(sPhase == Phase::LoadScene)
     {
-        if(sTest == TestId::JeanDesk)
+        if(IsLobbyTest())
         {
-            Log("SCENE TEST: Jean desk talk at LBY 110A");
+            if(sTest == TestId::JeanDesk)
+            {
+                Log("SCENE TEST: Jean desk talk at LBY 110A");
+            }
+            else if(sTest == TestId::OnCameraWarp)
+            {
+                Log("SCENE TEST: on-camera walk to an off-camera destination at LBY 110A");
+            }
+            else
+            {
+                Log("SCENE TEST: waited heading-less walk during another walk at LBY 110A");
+            }
             gGameProgress.SetTimeblock(Timeblock("110A"));
             gLocationManager.SetLocation("HAL");
             gLocationManager.SetLocation("LBY");
@@ -248,7 +315,7 @@ void SceneTestRunner::Update()
     {
         if(TimedOut(kLoadTimeoutMs))
         {
-            Fail(sTest == TestId::JeanDesk ? "lobby did not finish loading" : "church scene did not finish loading");
+            Fail(IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading");
             return;
         }
         if(!SceneReady() || gActionManager.IsActionPlaying())
@@ -273,6 +340,16 @@ void SceneTestRunner::Update()
                 float yaw = Math::Atan2(toJean.x, toJean.z);
                 gameCamera->SetPosition(kJeanCamera);
                 gameCamera->SetAngle(yaw, -0.15f);
+            }
+            else if(sTest == TestId::OnCameraWarp || sTest == TestId::WaitedHang)
+            {
+                PlaceEgo(scene, kLobbyWalkStart);
+                sWalkStartPosition = scene->GetEgo()->GetPosition();
+                LookAt(scene, kLobbyWalkCamera, sWalkStartPosition, -0.2f);
+                WalkerBoundary* boundary = scene->GetSceneData()->GetWalkerBoundary();
+                Vector3 dest = (sTest == TestId::WaitedHang) ? Vector3(200.0f, 0.0f, 400.0f) : kLobbyOffCameraDest;
+                sWalkDestPosition = boundary->FindNearestWalkablePosition(dest);
+                sWalkDestPosition.y = scene->GetFloorY(sWalkDestPosition);
             }
             else
             {
@@ -312,6 +389,50 @@ void SceneTestRunner::Update()
 
     if(sPhase == Phase::StartAction)
     {
+        if(sTest == TestId::OnCameraWarp)
+        {
+            if(!ego->IsActive() || !EgoInFrustum(ego, frustum))
+            {
+                Fail("Gabe is not in view before the off-camera walk");
+                return;
+            }
+            if(PointInFrustum(frustum, sWalkDestPosition))
+            {
+                Fail("the walk destination is still in view");
+                return;
+            }
+            sWalkCallbackFired = false;
+            sSawWalk = false;
+            sHaveLastEgoPosition = true;
+            sLastEgoPosition = ego->GetPosition();
+            ego->WalkToBestEffort(sWalkDestPosition, Heading::None, [](){ sWalkCallbackFired = true; });
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: walking from the camera to an off-camera destination");
+            return;
+        }
+
+        if(sTest == TestId::WaitedHang)
+        {
+            if(!ego->IsActive() || !EgoInFrustum(ego, frustum))
+            {
+                Fail("Gabe is not in view before the first walk");
+                return;
+            }
+            WalkerBoundary* boundary = scene->GetSceneData()->GetWalkerBoundary();
+            Vector3 nearby = boundary->FindNearestWalkablePosition(Vector3(100.0f, 0.0f, 410.0f));
+            nearby.y = scene->GetFloorY(nearby);
+            sWalkCallbackFired = false;
+            sSecondWalkIssued = false;
+            sSawWalk = false;
+            sWalkStartPosition = ego->GetPosition();
+            ego->WalkToBestEffort(nearby, Heading::FromDegrees(0.0f), nullptr);
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: starting a walk before the waited interrupt");
+            return;
+        }
+
         if(sTest == TestId::JeanDesk)
         {
             GKActor* jean = scene->GetActorByNoun("JEAN");
@@ -369,6 +490,104 @@ void SceneTestRunner::Update()
 
     if(sPhase != Phase::WatchAction)
     {
+        return;
+    }
+
+    if(sTest == TestId::OnCameraWarp)
+    {
+        Vector3 egoPosition = ego->GetPosition();
+        if(sHaveLastEgoPosition)
+        {
+            Vector3 delta = egoPosition - sLastEgoPosition;
+            delta.y = 0.0f;
+            if(delta.GetLength() > kMaxFrameMove)
+            {
+                Logf("SCENE TEST: Gabe moved %.1f units in one frame to (%.1f, %.1f, %.1f)",
+                    delta.GetLength(), egoPosition.x, egoPosition.y, egoPosition.z);
+                Fail("Gabe warped from an on-camera start to an off-camera destination");
+                return;
+            }
+        }
+        sLastEgoPosition = egoPosition;
+        sHaveLastEgoPosition = true;
+
+        if(ego->GetWalker()->IsWalking())
+        {
+            sSawWalk = true;
+        }
+
+        Vector3 fromStart = egoPosition - sWalkStartPosition;
+        fromStart.y = 0.0f;
+        Vector3 toDest = egoPosition - sWalkDestPosition;
+        toDest.y = 0.0f;
+        if(!sSawWalk && fromStart.GetLength() > kMaxFrameMove)
+        {
+            Logf("SCENE TEST: Gabe left the start without walking, now at (%.1f, %.1f, %.1f)",
+                egoPosition.x, egoPosition.y, egoPosition.z);
+            Fail("Gabe warped from an on-camera start to an off-camera destination");
+            return;
+        }
+
+        if(sWalkCallbackFired || (sSawWalk && !ego->GetWalker()->IsWalking()))
+        {
+            if(!sSawWalk)
+            {
+                Fail("Gabe reached the off-camera destination without walking");
+                return;
+            }
+            if(toDest.GetLength() > 25.0f)
+            {
+                Fail("Gabe did not finish the off-camera walk");
+                return;
+            }
+            PassCurrent("on-camera start walked toward the off-camera destination");
+            return;
+        }
+
+        if(TimedOut(kActionTimeoutMs))
+        {
+            Fail("off-camera walk did not finish");
+        }
+        return;
+    }
+
+    if(sTest == TestId::WaitedHang)
+    {
+        if(ego->GetWalker()->IsWalking())
+        {
+            sSawWalk = true;
+        }
+
+        if(!sSecondWalkIssued && sSawWalk && ego->GetWalker()->IsWalkingExceptTurn())
+        {
+            Vector3 walked = ego->GetPosition() - sWalkStartPosition;
+            walked.y = 0.0f;
+            if(walked.GetLength() > 8.0f)
+            {
+                LookAt(scene, Vector3(300.0f, 40.0f, 200.0f), Vector3(360.0f, 10.0f, 255.0f), -0.25f);
+                ego->WalkToBestEffort(sWalkDestPosition, Heading::None, [](){ sWalkCallbackFired = true; });
+                sSecondWalkIssued = true;
+                sPhaseStartMs = SDL_GetTicks();
+                Log("SCENE TEST: interrupted the walk with a waited heading-less walk");
+            }
+        }
+
+        if(sSecondWalkIssued && sWalkCallbackFired)
+        {
+            PassCurrent("waited heading-less walk finished");
+            return;
+        }
+
+        if(sSecondWalkIssued && TimedOut(kHangTimeoutMs))
+        {
+            Fail("waited heading-less walk never finished");
+            return;
+        }
+
+        if(!sSecondWalkIssued && TimedOut(kActionTimeoutMs))
+        {
+            Fail("first walk never started");
+        }
         return;
     }
 
