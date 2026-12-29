@@ -30,6 +30,7 @@
 #include "Renderer.h"
 #include "SaveManager.h"
 #include "SceneManager.h"
+#include "SceneTestRunner.h"
 #include "SheepManager.h"
 #include "TextEncode.h"
 #include "TextInput.h"
@@ -160,21 +161,29 @@ bool GEngine::Initialize()
     // Non-debug: do the full game presentation - company logos, intro movie, title screen.
     //#define FORCE_TITLE_SCREEN
     #if defined(NDEBUG) || defined(FORCE_TITLE_SCREEN)
-    // In demo mode, show the title screen. Normal game shows opening movies.
-    if(mDemoMode)
+    // A scene test loads its own save instead of the title screen or opening movies.
+    if(!SceneTestRunner::IsRequested())
     {
-        ShowTitleScreen();
-    }
-    else // not demo
-    {
-        ShowOpeningMovies();
+        // In demo mode, show the title screen. Normal game shows opening movies.
+        if(mDemoMode)
+        {
+            ShowTitleScreen();
+        }
+        else // not demo
+        {
+            ShowOpeningMovies();
+        }
     }
     #else
     // For dev purposes: just load right into a desired timeblock and location.
-    Loader::DoAfterLoading([]() {
-        gGameProgress.SetTimeblock(Timeblock("110A"));
-        gSceneManager.LoadScene("R25");
-    });
+    // A scene test loads its own save instead.
+    if(!SceneTestRunner::IsRequested())
+    {
+        Loader::DoAfterLoading([]() {
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gSceneManager.LoadScene("R25");
+        });
+    }
     #endif
 
     /*
@@ -243,6 +252,13 @@ void GEngine::Run()
         {
             // Update application state (including game state).
             Update();
+
+            // Scene tests observe the frame that was just simulated.
+            SceneTestRunner::Update();
+            if(SceneTestRunner::IsFinished())
+            {
+                Quit();
+            }
 
             // Render outputs to reflect updated game state.
             GenerateOutputs();
@@ -797,6 +813,11 @@ void GEngine::Update()
 
     // Calculate delta time.
     float deltaTime = mDeltaTimer.GetDeltaTimeWithFpsThrottle(60, 0.05f);
+    if(SceneTestRunner::IsRequested())
+    {
+        // Tests step a fixed frame so the result does not depend on how fast the machine runs.
+        deltaTime = 1.0f / 60.0f;
+    }
     //printf("%f ms\n", deltaTime);
 
     // In debug, calculate an average FPS and display it in the window's title bar.

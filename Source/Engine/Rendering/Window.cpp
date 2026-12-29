@@ -5,6 +5,7 @@
 
 #include "ReportManager.h"
 #include "SaveManager.h"
+#include "SceneTestRunner.h"
 #include "StringUtil.h"
 
 namespace Window
@@ -230,6 +231,13 @@ void Window::Create(const char* title)
     // They don't *seem* necessary on all platforms...but just pass them in case I suppose.
     flags |= SDL_WINDOW_OPENGL; //TODO: is this flag even needed for OGL to work? Doesn't seem like it.
     //flags |= SDL_WINDOW_VULKAN; // doesn't work on Mac
+
+    // Scene tests still need a window and an OpenGL context, but not a visible window.
+    if(SceneTestRunner::IsRequested())
+    {
+        flags |= SDL_WINDOW_HIDDEN;
+        flags &= ~SDL_WINDOW_FULLSCREEN;
+    }
 
     // Create window from preferences.
     Window::Create(title, xPos, yPos, currentResolution.width, currentResolution.height, flags);

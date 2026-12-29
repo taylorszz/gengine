@@ -10,6 +10,7 @@
 #include "BuildEnv.h"
 #include "GEngine.h"
 #include "Log.h"
+#include "SceneTestRunner.h"
 #include "TextEncode.h"
 
 int main(int argc, char* argv[])
@@ -22,6 +23,9 @@ int main(int argc, char* argv[])
     Logf("G-Engine v%s", PROJECT_VERSION);
     Log("--------------------");
 
+    // Must be known before the window is created, so a test run can stay hidden.
+    SceneTestRunner::ParseCommandLine(argc, argv);
+
     // Create the engine.
     GEngine engine;
 
@@ -30,10 +34,15 @@ int main(int argc, char* argv[])
     bool initSucceeded = engine.Initialize();
     if(initSucceeded)
     {
+        SceneTestRunner::Start();
         engine.Run();
     }
 
     // Do the opposite of init and shut...it...down.
     engine.Shutdown();
+    if(SceneTestRunner::IsRequested())
+    {
+        return SceneTestRunner::GetExitCode();
+    }
     return 0;
 }
