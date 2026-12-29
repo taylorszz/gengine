@@ -5,7 +5,7 @@
 # The version number being built. Should match version in CMake/at runtime.
 # This is the ACTUAL version number used when uploading to GitHub Releases.
 environment:
-  APP_VERSION: 0.5.1
+  APP_VERSION: 0.6.0
 
 # Appveyor version number - used only for the unique build version required by Appveyor.
 version: $(APP_VERSION)-{build}
@@ -29,7 +29,7 @@ max_jobs: 1
 # Build for Windows, Mac, and Linux.
 image:
   - macos
-  - Ubuntu
+  - Ubuntu2404
   - Visual Studio 2022
 
 # Init script runs before cloning the repo.
@@ -64,10 +64,11 @@ for:
 -
   matrix:
     only:
-      - image: Ubuntu
+      - image: Ubuntu2404
   before_build:
-    - sh: sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install mesa-common-dev libgl1-mesa-dev libglu1-mesa-dev
-    - sh: cmake -B build_appveyor -DCMAKE_BUILD_TYPE=Release
+    - sh: sudo apt-get update -qq
+    - sh: sudo DEBIAN_FRONTEND=noninteractive apt-get -yq install patchelf mesa-common-dev libgl1-mesa-dev libglu1-mesa-dev
+    - sh: cmake -B build_appveyor -DCMAKE_BUILD_TYPE=${CONFIGURATION}
   build_script:
     - sh: cmake --build build_appveyor --target deploy
   before_test:
