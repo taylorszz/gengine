@@ -1,6 +1,6 @@
 //
 // Runs scene tests inside the game, with the window hidden.
-// Visibility is judged from the camera frustum and actor state.
+// Each test loads a location and timeblock, then judges the result from actor and camera state.
 //
 #pragma once
 

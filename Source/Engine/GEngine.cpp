@@ -176,7 +176,7 @@ bool GEngine::Initialize()
     }
     #else
     // For dev purposes: just load right into a desired timeblock and location.
-    // A scene test loads its own save instead.
+    // A scene test loads its own scene instead.
     if(!SceneTestRunner::IsRequested())
     {
         Loader::DoAfterLoading([]() {

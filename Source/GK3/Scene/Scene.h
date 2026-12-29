@@ -22,6 +22,7 @@
 #include "Timeblock.h"
 
 class ActionBar;
+struct Action;
 class Animator;
 class BSP;
 class BSPActor;
@@ -71,6 +72,7 @@ public:
     SceneCastResult Raycast(const Ray& ray, bool interactiveOnly, GKObject** ignore = nullptr, int ignoreCount = 1) const;
     SceneCastResult RaycastAABBs(const Ray& ray, GKObject** ignore = nullptr, int ignoreCount = 1) const;
     void Interact(const Ray& ray, GKObject* interactHint = nullptr);
+    void ExecuteAction(const Action* action);
     void SkipCurrentAction();
 
     GKActor* GetEgo() const { return mEgo; }
@@ -200,7 +202,6 @@ private:
     GKActor* CreateSceneActor(const SceneActor* sceneActor);
 
     void ApplyAmbientLightColorToActors();
-    void ExecuteAction(const Action* action);
 };
 
 /*

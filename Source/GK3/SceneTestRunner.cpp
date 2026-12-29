@@ -5,24 +5,39 @@
 #include "ActionManager.h"
 #include "Camera.h"
 #include "Collisions.h"
+#include "GameCamera.h"
+#include "GameProgress.h"
 #include "GEngine.h"
 #include "GKActor.h"
 #include "GKObject.h"
+#include "GMath.h"
 #include "LineSegment.h"
 #include "Loader.h"
+#include "LocationManager.h"
 #include "Log.h"
+#include "NVC.h"
 #include "Renderer.h"
-#include "SaveManager.h"
 #include "Scene.h"
+#include "SceneData.h"
 #include "SceneManager.h"
 #include "StringUtil.h"
+#include "Timeblock.h"
+#include "Walker.h"
+#include "WalkerBoundary.h"
 
 namespace
 {
+    enum class TestId
+    {
+        ChurchDoor,
+        JeanDesk,
+        Finished
+    };
+
     enum class Phase
     {
         Idle,
-        LoadSave,
+        LoadScene,
         WaitForScene,
         StartAction,
         WatchAction,
@@ -30,31 +45,54 @@ namespace
     };
 
     bool sRequested = false;
+    TestId sTest = TestId::ChurchDoor;
     Phase sPhase = Phase::Idle;
     int sExitCode = 1;
     uint32_t sPhaseStartMs = 0;
     int sSettleFrames = 0;
+    bool sSetupApplied = false;
     bool sActionStarted = false;
     bool sEgoEnteredView = false;
+    bool sSawWalk = false;
     Vector3 sLastEgoPosition;
     bool sHaveLastEgoPosition = false;
 
-    const char* kSaveDescription = "church door ready to click";
-    const char* kDoorNoun = "OFFICE_DOOR";
     const uint32_t kLoadTimeoutMs = 60000;
     const uint32_t kActionTimeoutMs = 90000;
     const float kMaxFrameMove = 40.0f;
 
+    // Camera over the lobby desk, facing Jean, matching the issue 72 repro.
+    const Vector3 kJeanCamera(400.0f, 50.0f, 255.0f);
+
     void Fail(const char* reason)
     {
         Logf("SCENE TEST FAIL: %s", reason);
+        Scene* scene = gSceneManager.GetScene();
+        if(scene != nullptr)
+        {
+            scene->SetPaused(true);
+        }
         sExitCode = 1;
         sPhase = Phase::Done;
     }
 
-    void Pass()
+    void PassCurrent(const char* message)
     {
-        Log("SCENE TEST PASS: church door open, Gabe stayed in view");
+        Logf("SCENE TEST PASS: %s", message);
+        if(sTest == TestId::ChurchDoor)
+        {
+            sTest = TestId::JeanDesk;
+            sPhase = Phase::LoadScene;
+            sPhaseStartMs = SDL_GetTicks();
+            sSettleFrames = 0;
+            sSetupApplied = false;
+            sActionStarted = false;
+            sEgoEnteredView = false;
+            sSawWalk = false;
+            sHaveLastEgoPosition = false;
+            return;
+        }
+
         sExitCode = 0;
         sPhase = Phase::Done;
     }
@@ -112,7 +150,41 @@ namespace
             return false;
         }
         Scene* scene = gSceneManager.GetScene();
-        return scene != nullptr && scene->GetEgo() != nullptr && scene->GetSceneObjectByNoun(kDoorNoun) != nullptr;
+        if(scene == nullptr || scene->GetEgo() == nullptr)
+        {
+            return false;
+        }
+        if(sTest == TestId::ChurchDoor)
+        {
+            return scene->GetSceneObjectByNoun("OFFICE_DOOR") != nullptr;
+        }
+        return scene->GetActorByNoun("JEAN") != nullptr;
+    }
+
+    bool GabeEnteredDesk(Scene* scene, GKActor* ego)
+    {
+        Vector3 position = ego->GetPosition();
+        int region = scene->GetSceneData()->GetWalkerBoundary()->GetRegionIndex(position);
+        if(region == 255)
+        {
+            return true;
+        }
+
+        // The desk footprint is unwalkable. Guest-side talk position is about x=364.
+        // Crossing x=372 at desk depth means he has walked into the desk.
+        return position.x > 372.0f && position.z > 230.0f && position.z < 290.0f;
+    }
+
+    void BeginLoad()
+    {
+        sPhase = Phase::LoadScene;
+        sPhaseStartMs = SDL_GetTicks();
+        sSettleFrames = 0;
+        sSetupApplied = false;
+        sActionStarted = false;
+        sEgoEnteredView = false;
+        sSawWalk = false;
+        sHaveLastEgoPosition = false;
     }
 }
 
@@ -136,10 +208,10 @@ void SceneTestRunner::Start()
 {
     if(!sRequested) { return; }
 
-    sPhase = Phase::LoadSave;
-    sPhaseStartMs = SDL_GetTicks();
+    sTest = TestId::ChurchDoor;
     sExitCode = 1;
-    Log("SCENE TEST: church door ready to click");
+    BeginLoad();
+    Log("SCENE TEST: church door at CHU 110A");
 }
 
 void SceneTestRunner::Update()
@@ -149,13 +221,26 @@ void SceneTestRunner::Update()
         return;
     }
 
-    if(sPhase == Phase::LoadSave)
+    if(sPhase == Phase::LoadScene)
     {
-        gSaveManager.GetSaves();
-        gSaveManager.Load(kSaveDescription);
+        if(sTest == TestId::JeanDesk)
+        {
+            Log("SCENE TEST: Jean desk talk at LBY 110A");
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gLocationManager.SetLocation("HAL");
+            gLocationManager.SetLocation("LBY");
+            gSceneManager.LoadScene("LBY");
+        }
+        else
+        {
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gLocationManager.SetLocation("CHU");
+            gSceneManager.LoadScene("CHU");
+        }
         sPhase = Phase::WaitForScene;
         sPhaseStartMs = SDL_GetTicks();
         sSettleFrames = 0;
+        sSetupApplied = false;
         return;
     }
 
@@ -163,16 +248,47 @@ void SceneTestRunner::Update()
     {
         if(TimedOut(kLoadTimeoutMs))
         {
-            Fail("save did not finish loading");
+            Fail(sTest == TestId::JeanDesk ? "lobby did not finish loading" : "church scene did not finish loading");
             return;
         }
-        if(!SceneReady())
+        if(!SceneReady() || gActionManager.IsActionPlaying())
         {
             sSettleFrames = 0;
             return;
         }
 
-        // Let the camera and actors settle after the load.
+        Scene* scene = gSceneManager.GetScene();
+        if(!sSetupApplied)
+        {
+            if(sTest == TestId::JeanDesk)
+            {
+                if(!scene->InitEgoPosition("FR_HAL_L"))
+                {
+                    Fail("could not place Gabe by the lobby stairs");
+                    return;
+                }
+                GKActor* jean = scene->GetActorByNoun("JEAN");
+                GameCamera* gameCamera = scene->GetCamera();
+                Vector3 toJean = jean->GetHeadPosition() - kJeanCamera;
+                float yaw = Math::Atan2(toJean.x, toJean.z);
+                gameCamera->SetPosition(kJeanCamera);
+                gameCamera->SetAngle(yaw, -0.15f);
+            }
+            else
+            {
+                // Place Gabe at the entrance. That position uses the FR_RC3 camera, which shows both him and the door.
+                if(!scene->InitEgoPosition("FR_RC3"))
+                {
+                    Fail("could not place Gabe at the church entrance");
+                    return;
+                }
+                scene->SetCameraPosition("FR_RC3");
+            }
+            sSetupApplied = true;
+            sSettleFrames = 0;
+            return;
+        }
+
         ++sSettleFrames;
         if(sSettleFrames < 15)
         {
@@ -192,17 +308,40 @@ void SceneTestRunner::Update()
     }
 
     GKActor* ego = scene->GetEgo();
-    GKObject* door = scene->GetSceneObjectByNoun(kDoorNoun);
-    if(door == nullptr)
-    {
-        Fail("office door is missing");
-        return;
-    }
-
     Frustum frustum = camera->GetWorldSpaceViewFrustum();
 
     if(sPhase == Phase::StartAction)
     {
+        if(sTest == TestId::JeanDesk)
+        {
+            GKActor* jean = scene->GetActorByNoun("JEAN");
+            if(jean == nullptr || !EgoInFrustum(jean, frustum))
+            {
+                Fail("Jean is not in view before the talk");
+                return;
+            }
+            const Action* talk = gActionManager.GetAction("JEAN", "TALK");
+            if(talk == nullptr)
+            {
+                Fail("could not talk to Jean");
+                return;
+            }
+            scene->ExecuteAction(talk);
+            sActionStarted = false;
+            sSawWalk = false;
+            sHaveLastEgoPosition = false;
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: talking to Jean");
+            return;
+        }
+
+        GKObject* door = scene->GetSceneObjectByNoun("OFFICE_DOOR");
+        if(door == nullptr)
+        {
+            Fail("office door is missing");
+            return;
+        }
         if(!ego->IsActive() || !EgoInFrustum(ego, frustum))
         {
             Fail("Gabe is not in view before the door click");
@@ -213,8 +352,7 @@ void SceneTestRunner::Update()
             Fail("office door is not in view before the door click");
             return;
         }
-
-        if(!gActionManager.ExecuteAction(kDoorNoun, "OPEN"))
+        if(!gActionManager.ExecuteAction("OFFICE_DOOR", "OPEN"))
         {
             Fail("could not start OFFICE_DOOR OPEN");
             return;
@@ -229,80 +367,134 @@ void SceneTestRunner::Update()
         return;
     }
 
-    if(sPhase == Phase::WatchAction)
+    if(sPhase != Phase::WatchAction)
     {
-        if(TimedOut(kActionTimeoutMs))
+        return;
+    }
+
+    if(TimedOut(kActionTimeoutMs))
+    {
+        Fail(sTest == TestId::JeanDesk ? "Jean talk did not finish" : "door action did not finish");
+        return;
+    }
+
+    if(sTest == TestId::JeanDesk)
+    {
+        if(!ego->IsActive())
         {
-            Fail("door action did not finish");
+            Fail("Gabe became inactive during the Jean talk");
             return;
         }
-
+        if(GabeEnteredDesk(scene, ego))
+        {
+            Vector3 position = ego->GetPosition();
+            Logf("SCENE TEST: Gabe entered the desk at (%.1f, %.1f, %.1f)", position.x, position.y, position.z);
+            Fail("Gabe walked through the desk");
+            return;
+        }
+        if(ego->GetWalker()->IsWalking())
+        {
+            sSawWalk = true;
+        }
         if(gActionManager.IsActionPlaying())
         {
             sActionStarted = true;
-        }
-        else if(sActionStarted)
-        {
-            if(!sEgoEnteredView)
-            {
-                Fail("Gabe never entered the view during the door action");
-                return;
-            }
-            Pass();
             return;
         }
-        else if(SDL_GetTicks() - sPhaseStartMs > 5000)
+        if(!sActionStarted)
         {
-            Fail("door action never started");
+            // The approach walk can take a while when it is not skipped.
             return;
         }
-        else
+        if(ego->GetWalker()->IsWalking())
         {
             return;
         }
 
-        if(!ego->IsActive())
+        const ScenePosition* desk = scene->GetPosition("TO_DESK");
+        Vector3 toDesk = ego->GetPosition() - desk->position;
+        toDesk.y = 0.0f;
+        if(toDesk.GetLength() > 25.0f)
         {
-            Fail("Gabe became inactive during the door action");
+            Fail("Gabe did not stay at the desk");
             return;
         }
+        PassCurrent("Jean talk, Gabe stayed off the desk");
+        return;
+    }
 
-        Vector3 egoPosition = ego->GetPosition();
-        bool egoInView = EgoInFrustum(ego, frustum);
-        bool doorInView = DoorInFrustum(door, frustum);
+    GKObject* door = scene->GetSceneObjectByNoun("OFFICE_DOOR");
+    if(door == nullptr)
+    {
+        Fail("office door is missing");
+        return;
+    }
 
-        // The opening skip may place him just outside the camera. After he has entered
-        // the shot, a later jump while the door is still in view is a disappearance.
-        // The later cut to FR_off is allowed to move him.
-        if(sEgoEnteredView && doorInView && sHaveLastEgoPosition)
+    if(gActionManager.IsActionPlaying())
+    {
+        sActionStarted = true;
+    }
+    else if(sActionStarted)
+    {
+        if(!sEgoEnteredView)
         {
-            Vector3 delta = egoPosition - sLastEgoPosition;
-            delta.y = 0.0f;
-            if(delta.GetLength() > kMaxFrameMove)
-            {
-                Logf("SCENE TEST: Gabe moved %.1f units in one frame at (%.1f, %.1f, %.1f)",
-                    delta.GetLength(), egoPosition.x, egoPosition.y, egoPosition.z);
-                Fail("Gabe jumped while the door was still in view");
-                return;
-            }
-        }
-        sLastEgoPosition = egoPosition;
-        sHaveLastEgoPosition = true;
-
-        if(egoInView)
-        {
-            sEgoEnteredView = true;
-        }
-
-        // While the door is still the shot, opening it must not take Gabe out of view.
-        // He may start outside the frame and walk in. After the camera cuts away from
-        // the door, this check stops.
-        if(sEgoEnteredView && doorInView && !egoInView)
-        {
-            Logf("SCENE TEST: Gabe left the view at (%.1f, %.1f, %.1f)", egoPosition.x, egoPosition.y, egoPosition.z);
-            Fail("Gabe disappeared while the door was still in view");
+            Fail("Gabe never entered the view during the door action");
             return;
         }
+        PassCurrent("church door open, Gabe stayed in view");
+        return;
+    }
+    else if(SDL_GetTicks() - sPhaseStartMs > 5000)
+    {
+        Fail("door action never started");
+        return;
+    }
+    else
+    {
+        return;
+    }
+
+    if(!ego->IsActive())
+    {
+        Fail("Gabe became inactive during the door action");
+        return;
+    }
+
+    Vector3 egoPosition = ego->GetPosition();
+    bool egoInView = EgoInFrustum(ego, frustum);
+    bool doorInView = DoorInFrustum(door, frustum);
+
+    // The opening skip may place him just outside the camera. After he has entered
+    // the shot, a later jump while the door is still in view is a disappearance.
+    // The later cut to FR_off is allowed to move him.
+    if(sEgoEnteredView && doorInView && sHaveLastEgoPosition)
+    {
+        Vector3 delta = egoPosition - sLastEgoPosition;
+        delta.y = 0.0f;
+        if(delta.GetLength() > kMaxFrameMove)
+        {
+            Logf("SCENE TEST: Gabe moved %.1f units in one frame at (%.1f, %.1f, %.1f)",
+                delta.GetLength(), egoPosition.x, egoPosition.y, egoPosition.z);
+            Fail("Gabe jumped while the door was still in view");
+            return;
+        }
+    }
+    sLastEgoPosition = egoPosition;
+    sHaveLastEgoPosition = true;
+
+    if(egoInView)
+    {
+        sEgoEnteredView = true;
+    }
+
+    // While the door is still the shot, opening it must not take Gabe out of view.
+    // He may start outside the frame and walk in. After the camera cuts away from
+    // the door, this check stops.
+    if(sEgoEnteredView && doorInView && !egoInView)
+    {
+        Logf("SCENE TEST: Gabe left the view at (%.1f, %.1f, %.1f)", egoPosition.x, egoPosition.y, egoPosition.z);
+        Fail("Gabe disappeared while the door was still in view");
+        return;
     }
 }
 
