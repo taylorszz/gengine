@@ -35,6 +35,7 @@ namespace
         JeanDesk,
         OnCameraWarp,
         WaitedHang,
+        CatPet,
         Finished
     };
 
@@ -71,6 +72,7 @@ namespace
     bool sLookSkipPass = false;
     Vector3 sPositionBeforeSkip;
     Vector3 sCompletedLookPosition;
+    bool sCatWarped = false;
 
     const uint32_t kLoadTimeoutMs = 60000;
     const uint32_t kActionTimeoutMs = 90000;
@@ -91,6 +93,12 @@ namespace
     const Vector3 kLobbyWalkCamera(80.0f, 40.0f, 340.0f);
     const Vector3 kLobbyOffCameraDest(80.0f, 0.0f, 220.0f);
     const uint32_t kHangTimeoutMs = 8000;
+
+    // Camera looking at the RC3 cat, matching the catwalk repro. Gabe starts by the church, off camera.
+    const Vector3 kCatCamera(-107.0f, -44.6f, -1073.1f);
+    const float kCatCameraYaw = -1.99f;
+    const float kCatCameraPitch = 0.04f;
+    const float kCatWarpMin = 200.0f;
 
     bool IsLobbyTest()
     {
@@ -158,6 +166,10 @@ namespace
         {
             sTest = TestId::WaitedHang;
         }
+        else if(sTest == TestId::WaitedHang)
+        {
+            sTest = TestId::CatPet;
+        }
         else
         {
             sExitCode = 0;
@@ -178,6 +190,7 @@ namespace
         sWalkFrames = 0;
         sSkipIssued = false;
         sLookSkipPass = false;
+        sCatWarped = false;
     }
 
     bool TimedOut(uint32_t timeoutMs)
@@ -245,6 +258,10 @@ namespace
         {
             return scene->GetActorByNoun("JEAN") != nullptr;
         }
+        if(sTest == TestId::CatPet)
+        {
+            return scene->GetSceneObjectByNoun("CAT") != nullptr;
+        }
         return true;
     }
 
@@ -277,6 +294,7 @@ namespace
         sWalkFrames = 0;
         sSkipIssued = false;
         sLookSkipPass = false;
+        sCatWarped = false;
     }
 }
 
@@ -348,6 +366,13 @@ void SceneTestRunner::Update()
             gLocationManager.SetLocation("LBY");
             gSceneManager.LoadScene("LBY");
         }
+        else if(sTest == TestId::CatPet)
+        {
+            Log("SCENE TEST: cat pet approach at RC3 110A");
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gLocationManager.SetLocation("RC3");
+            gSceneManager.LoadScene("RC3");
+        }
         else
         {
             if(sTest == TestId::ChurchLookSkip)
@@ -370,7 +395,7 @@ void SceneTestRunner::Update()
     {
         if(TimedOut(kLoadTimeoutMs))
         {
-            Fail(IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading");
+            Fail(sTest == TestId::CatPet ? "RC3 did not finish loading" : (IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading"));
             return;
         }
         if(!SceneReady() || gActionManager.IsActionPlaying())
@@ -405,6 +430,17 @@ void SceneTestRunner::Update()
                 Vector3 dest = (sTest == TestId::WaitedHang) ? Vector3(200.0f, 0.0f, 400.0f) : kLobbyOffCameraDest;
                 sWalkDestPosition = boundary->FindNearestWalkablePosition(dest);
                 sWalkDestPosition.y = scene->GetFloorY(sWalkDestPosition);
+            }
+            else if(sTest == TestId::CatPet)
+            {
+                if(!scene->InitEgoPosition("FR_CHU"))
+                {
+                    Fail("could not place Gabe by the church");
+                    return;
+                }
+                GameCamera* gameCamera = scene->GetCamera();
+                gameCamera->SetPosition(kCatCamera);
+                gameCamera->SetAngle(kCatCameraYaw, kCatCameraPitch);
             }
             else
             {
@@ -517,6 +553,38 @@ void SceneTestRunner::Update()
             return;
         }
 
+        if(sTest == TestId::CatPet)
+        {
+            GKObject* cat = scene->GetSceneObjectByNoun("CAT");
+            if(cat == nullptr)
+            {
+                Fail("cat is missing");
+                return;
+            }
+            if(!ego->IsActive() || EgoInFrustum(ego, frustum))
+            {
+                Fail("Gabe is still in view before the cat pet");
+                return;
+            }
+            const Action* pet = gActionManager.GetAction("CAT", "PET");
+            if(pet == nullptr)
+            {
+                Fail("could not pet the cat");
+                return;
+            }
+            sWalkStartPosition = ego->GetPosition();
+            sHaveLastEgoPosition = true;
+            sLastEgoPosition = sWalkStartPosition;
+            sSawWalk = false;
+            sCatWarped = false;
+            sEgoEnteredView = false;
+            scene->ExecuteAction(pet);
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: petting the cat");
+            return;
+        }
+
         if(sTest == TestId::JeanDesk)
         {
             GKActor* jean = scene->GetActorByNoun("JEAN");
@@ -574,6 +642,94 @@ void SceneTestRunner::Update()
 
     if(sPhase != Phase::WatchAction)
     {
+        return;
+    }
+
+    if(sTest == TestId::CatPet)
+    {
+        Vector3 egoPosition = ego->GetPosition();
+        float frameMove = 0.0f;
+        if(sHaveLastEgoPosition)
+        {
+            Vector3 delta = egoPosition - sLastEgoPosition;
+            delta.y = 0.0f;
+            frameMove = delta.GetLength();
+        }
+        sLastEgoPosition = egoPosition;
+        sHaveLastEgoPosition = true;
+
+        if(ego->GetWalker()->IsWalking())
+        {
+            sSawWalk = true;
+        }
+
+        if(!sCatWarped)
+        {
+            if(frameMove > kMaxFrameMove)
+            {
+                if(EgoInFrustum(ego, frustum))
+                {
+                    Logf("SCENE TEST: Gabe warped into view at (%.1f, %.1f, %.1f)",
+                        egoPosition.x, egoPosition.y, egoPosition.z);
+                    Fail("Gabe warped into view instead of just outside the cat camera");
+                    return;
+                }
+                if(FlatDistance(egoPosition, sWalkStartPosition) < kCatWarpMin)
+                {
+                    Fail("Gabe warped, but stayed near the church");
+                    return;
+                }
+                sCatWarped = true;
+                sSawWalk = ego->GetWalker()->IsWalking();
+                Logf("SCENE TEST: Gabe warped to (%.1f, %.1f, %.1f) outside the cat camera",
+                    egoPosition.x, egoPosition.y, egoPosition.z);
+            }
+            else if(FlatDistance(egoPosition, sWalkStartPosition) > 80.0f)
+            {
+                Logf("SCENE TEST: Gabe walked to (%.1f, %.1f, %.1f) without warping",
+                    egoPosition.x, egoPosition.y, egoPosition.z);
+                Fail("Gabe walked the whole path to the cat");
+                return;
+            }
+        }
+        else
+        {
+            if(EgoInFrustum(ego, frustum))
+            {
+                sEgoEnteredView = true;
+            }
+            if(frameMove > kMaxFrameMove && sEgoEnteredView)
+            {
+                Fail("Gabe jumped again after walking into the cat camera");
+                return;
+            }
+        }
+
+        if(TimedOut(kActionTimeoutMs))
+        {
+            Fail("cat pet did not finish");
+            return;
+        }
+
+        if(!gActionManager.IsActionPlaying() && !ego->GetWalker()->IsWalking())
+        {
+            if(!sCatWarped)
+            {
+                Fail("Gabe reached the cat without warping near the camera");
+                return;
+            }
+            if(!sSawWalk)
+            {
+                Fail("Gabe warped to the cat and never walked");
+                return;
+            }
+            if(!sEgoEnteredView)
+            {
+                Fail("Gabe never walked into view for the cat pet");
+                return;
+            }
+            PassCurrent("cat pet, Gabe warped near the camera and walked in");
+        }
         return;
     }
 

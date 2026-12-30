@@ -388,7 +388,9 @@ void GKActor::WalkToAnimationStart(Animation* anim, const std::function<void()>&
 
     // Walk to that position/heading.
     InterruptFidget(false, [this, walkPos, heading, finishCallback](){
-        mWalker->WalkToExact(walkPos, heading, finishCallback, false);
+        // Animation approaches use the same off-camera path skip as other ego walks.
+        // The original game warps to the node just outside the view, then walks the rest.
+        mWalker->WalkToExact(walkPos, heading, finishCallback);
     });
 
     // To visualize walk position/heading.

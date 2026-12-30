@@ -156,7 +156,7 @@ private:
     // Only use case is the demon in the final fight so far.
     bool mAllowWalkSkip = true;
 
-    // If false, the walker must follow the full path (e.g. when walking to an animation start pose).
+    // If false, the walker must follow the full path.
     bool mAllowFrustumPathSkip = true;
 
     // Exact walks, including animation starts, may stop a step short of the goal.
