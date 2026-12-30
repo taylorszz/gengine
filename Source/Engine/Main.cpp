@@ -23,7 +23,7 @@ int main(int argc, char* argv[])
     Logf("G-Engine v%s", PROJECT_VERSION);
     Log("--------------------");
 
-    // Must be known before the window is created, so a test run can stay hidden.
+    // Must be known before the window is created, so a test run can stay hidden unless watching.
     SceneTestRunner::ParseCommandLine(argc, argv);
 
     // Create the engine.

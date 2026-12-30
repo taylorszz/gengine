@@ -159,6 +159,10 @@ private:
     // If false, the walker must follow the full path (e.g. when walking to an animation start pose).
     bool mAllowFrustumPathSkip = true;
 
+    // Exact walks, including animation starts, may stop a step short of the goal.
+    // Floor clicks keep walking until the last path node.
+    bool mMustReachDestination = false;
+
     // REGION SUPPORT
     // A callback for exiting a region.
     int mExitRegionIndex = -1;

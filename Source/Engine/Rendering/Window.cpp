@@ -232,10 +232,14 @@ void Window::Create(const char* title)
     flags |= SDL_WINDOW_OPENGL; //TODO: is this flag even needed for OGL to work? Doesn't seem like it.
     //flags |= SDL_WINDOW_VULKAN; // doesn't work on Mac
 
-    // Scene tests still need a window and an OpenGL context, but not a visible window.
+    // Hidden scene tests still need a window and an OpenGL context.
+    // --test-watch leaves the window visible so the run can be watched.
     if(SceneTestRunner::IsRequested())
     {
-        flags |= SDL_WINDOW_HIDDEN;
+        if(!SceneTestRunner::IsWatching())
+        {
+            flags |= SDL_WINDOW_HIDDEN;
+        }
         flags &= ~SDL_WINDOW_FULLSCREEN;
     }
 

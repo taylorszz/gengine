@@ -498,6 +498,7 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
 
     // Save whether frustum path skipping is allowed for this walk.
     mAllowFrustumPathSkip = allowFrustumPathSkip;
+    mMustReachDestination = mustReachDestination;
 
     // Save finish callback.
     mFinishedPathCallback = finishCallback;
@@ -535,6 +536,7 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
     }
 
     // Do we need to walk?
+    bool fullSkipConsumedPath = false;
     if(!AtPosition(walkPosition))
     {
         // A finished walk can leave its cycle running. Stop that only when the walker is
@@ -659,6 +661,10 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
         // SHORTEN START OF PATH
         // Some nodes of the path may be outside the view - the game skips these to speed up walks in some cases.
         bool skippedStartPathNodes = SkipPathNodesOutsideFrustum();
+        // A full skip clears the path and stops the walk animation, which drops that
+        // animation's finish callback. Remember that so a walk started mid-stride can
+        // still finish.
+        fullSkipConsumedPath = skippedStartPathNodes && mPath.empty();
 
         // There's a small chance the path will be empty at this point - if so, we don't walk anywhere.
         if(!mPath.empty())
@@ -748,6 +754,14 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
 
         // Here, the old walk op was either "turn to face" or "none".
         // In both cases, we don't really have to do anything. But we do want to play the next action.
+    }
+
+    // The previous walk was waiting on an animation that the full skip just stopped.
+    // Start the new plan now. If the skip left only a turn, or nothing at all, that
+    // still has to run or a waited heading-less approach never finishes.
+    if(fullSkipConsumedPath)
+    {
+        doNextAction = true;
     }
     OutputWalkerPlan();
 
@@ -1218,8 +1232,8 @@ bool Walker::SkipPathNodesOutsideFrustum()
     }
 
     // The node Gabriel is standing on is often inside the camera, because the camera is on him.
-    // That used to cancel the skip for the whole path. Keep scanning toward the destination:
-    // if the walk leaves the view and never comes back, warp to the destination.
+    // If the walk leaves the view and comes back, land just before the re-entry.
+    // If he starts in view and the destination stays off camera, leave the path alone and walk.
     const int startIndex = static_cast<int>(mPath.size()) - 1;
     if(firstInFrustumIndex == startIndex && mCharConfig != nullptr)
     {
@@ -1254,14 +1268,13 @@ bool Walker::SkipPathNodesOutsideFrustum()
         }
         if(reentry < 0)
         {
-            // Destination stays off camera. Warp there, same as a fully off-screen path.
-            firstInFrustumIndex = -1;
+            // He starts in view and the destination stays off camera. Walk the visible
+            // part of the path. Warping would take him out of the shot immediately.
+            return false;
         }
-        else
-        {
-            // The path comes back into view further along. Land just before that node.
-            firstInFrustumIndex = reentry;
-        }
+
+        // The path comes back into view further along. Land just before that node.
+        firstInFrustumIndex = reentry;
     }
 
     // We now know the first node index in the frustum. From here, there are two options:
@@ -1301,9 +1314,16 @@ bool Walker::SkipPathNodesOutsideFrustum()
                 }
 
                 // One node back toward the start. Stop at the start node itself (nothing would be skipped)
-                // and don't step onto a node already inside the frustum.
+                // and don't step onto a node already inside the frustum. After a path leaves the
+                // camera and comes back, firstInFrustumIndex is the re-entry node, so the earlier
+                // on-camera nodes near the start have to be rejected by the frustum test itself.
                 const int next = landing + 1;
-                if(next >= startIndex || next <= firstInFrustumIndex)
+                if(next >= startIndex)
+                {
+                    break;
+                }
+                Vector3 nextHead = mPath[next] + Vector3::UnitY * (mCharConfig->walkerHeight + mCharConfig->shoeThickness);
+                if(Intersect::TestFrustumLineSegment(frustum, LineSegment(mPath[next], nextHead)))
                 {
                     break;
                 }
@@ -1483,7 +1503,9 @@ void Walker::CatchGoalAfterRootMotion()
 
     const Vector3 curr = mGKOwner->GetPosition();
 
-    if(mHasPrevWalkPosition && StepPassesNearGoal(mPrevWalkPosition, curr, mPath.front(), 36.0f))
+    // Floor clicks finish the way master does: walk until the last node, then place him
+    // on the click. The early stop is only for an exact walk, such as the step into a door.
+    if(mMustReachDestination && mPath.size() <= 2 && mHasPrevWalkPosition && StepPassesNearGoal(mPrevWalkPosition, curr, mPath.front(), 36.0f))
     {
         ArriveAtGoal();
         return;
@@ -1504,10 +1526,11 @@ void Walker::CatchGoalAfterRootMotion()
             Vector3 toGoal = mPath.front() - curr;
             toGoal.y = 0.0f;
             const float dist = toGoal.GetLength();
-            // A long walk-in can finish once he's a step from the door. A short walk into a
-            // new camera is only that last step, so let it play out.
-            const bool closeEnough = mGoalTrackStart >= 40.0f && dist <= 12.0f;
-            const bool walkedPast = wasTracking && dist > previousClosest + 30.0f;
+            // A long exact walk-in can finish once he's a step from the door. A floor click
+            // keeps walking until the last node. A short walk into a new camera is only that
+            // last step, so let it play out.
+            const bool closeEnough = mMustReachDestination && mGoalTrackStart >= 40.0f && dist <= 12.0f;
+            const bool walkedPast = mMustReachDestination && wasTracking && dist > previousClosest + 30.0f;
             if(closeEnough || walkedPast)
             {
                 ArriveAtGoal();

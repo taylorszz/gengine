@@ -255,7 +255,7 @@ void GEngine::Run()
 
             // Scene tests observe the frame that was just simulated.
             SceneTestRunner::Update();
-            if(SceneTestRunner::IsFinished())
+            if(SceneTestRunner::IsFinished() && !SceneTestRunner::ShouldHoldOpen())
             {
                 Quit();
             }

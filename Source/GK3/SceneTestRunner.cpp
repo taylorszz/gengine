@@ -48,6 +48,8 @@ namespace
     };
 
     bool sRequested = false;
+    bool sWatching = false;
+    bool sHoldLogged = false;
     TestId sTest = TestId::ChurchDoor;
     Phase sPhase = Phase::Idle;
     int sExitCode = 1;
@@ -249,6 +251,11 @@ bool SceneTestRunner::IsRequested()
     return sRequested;
 }
 
+bool SceneTestRunner::IsWatching()
+{
+    return sWatching;
+}
+
 void SceneTestRunner::ParseCommandLine(int argc, char* argv[])
 {
     for(int i = 1; i < argc; ++i)
@@ -256,6 +263,11 @@ void SceneTestRunner::ParseCommandLine(int argc, char* argv[])
         if(StringUtil::EqualsIgnoreCase(argv[i], "--test"))
         {
             sRequested = true;
+        }
+        else if(StringUtil::EqualsIgnoreCase(argv[i], "--test-watch"))
+        {
+            sRequested = true;
+            sWatching = true;
         }
     }
 }
@@ -267,6 +279,10 @@ void SceneTestRunner::Start()
     sTest = TestId::ChurchDoor;
     sExitCode = 1;
     BeginLoad();
+    if(sWatching)
+    {
+        Log("SCENE TEST: watching with the window visible");
+    }
     Log("SCENE TEST: church door at CHU 110A");
 }
 
@@ -725,4 +741,18 @@ bool SceneTestRunner::IsFinished()
 int SceneTestRunner::GetExitCode()
 {
     return sExitCode;
+}
+
+bool SceneTestRunner::ShouldHoldOpen()
+{
+    if(!sWatching || sPhase != Phase::Done || sExitCode == 0)
+    {
+        return false;
+    }
+    if(!sHoldLogged)
+    {
+        sHoldLogged = true;
+        Log("SCENE TEST: close the window to exit");
+    }
+    return true;
 }
