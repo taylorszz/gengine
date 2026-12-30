@@ -5,6 +5,7 @@
 #include "ActionManager.h"
 #include "Animator.h"
 #include "Camera.h"
+#include "CharacterManager.h"
 #include "Collisions.h"
 #include "DialogueManager.h"
 #include "GameCamera.h"
@@ -18,6 +19,8 @@
 #include "Loader.h"
 #include "LocationManager.h"
 #include "Log.h"
+#include "Mesh.h"
+#include "MeshRenderer.h"
 #include "NVC.h"
 #include "Renderer.h"
 #include "Scene.h"
@@ -39,6 +42,7 @@ namespace
         WaitedHang,
         CatPet,
         MuseumTalk,
+        WalkStop,
         Finished
     };
 
@@ -76,6 +80,10 @@ namespace
     Vector3 sPositionBeforeSkip;
     Vector3 sCompletedLookPosition;
     bool sCatWarped = false;
+    float sPrevShoeSeparation = 0.0f;
+    bool sHaveShoeSeparation = false;
+    bool sSawStride = false;
+    int sFrozenFinishFrames = 0;
 
     const uint32_t kLoadTimeoutMs = 60000;
     const uint32_t kActionTimeoutMs = 90000;
@@ -177,6 +185,10 @@ namespace
         {
             sTest = TestId::MuseumTalk;
         }
+        else if(sTest == TestId::MuseumTalk)
+        {
+            sTest = TestId::WalkStop;
+        }
         else
         {
             sExitCode = 0;
@@ -198,6 +210,10 @@ namespace
         sSkipIssued = false;
         sLookSkipPass = false;
         sCatWarped = false;
+        sPrevShoeSeparation = 0.0f;
+        sHaveShoeSeparation = false;
+        sSawStride = false;
+        sFrozenFinishFrames = 0;
     }
 
     bool TimedOut(uint32_t timeoutMs)
@@ -306,6 +322,10 @@ namespace
         sSkipIssued = false;
         sLookSkipPass = false;
         sCatWarped = false;
+        sPrevShoeSeparation = 0.0f;
+        sHaveShoeSeparation = false;
+        sSawStride = false;
+        sFrozenFinishFrames = 0;
     }
 }
 
@@ -391,6 +411,13 @@ void SceneTestRunner::Update()
             gLocationManager.SetLocation("MS2");
             gSceneManager.LoadScene("MS2");
         }
+        else if(sTest == TestId::WalkStop)
+        {
+            Log("SCENE TEST: walk stop at R25 110A");
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gLocationManager.SetLocation("R25");
+            gSceneManager.LoadScene("R25");
+        }
         else
         {
             if(sTest == TestId::ChurchLookSkip)
@@ -413,7 +440,7 @@ void SceneTestRunner::Update()
     {
         if(TimedOut(kLoadTimeoutMs))
         {
-            Fail(sTest == TestId::MuseumTalk ? "MS2 did not finish loading" : (sTest == TestId::CatPet ? "RC3 did not finish loading" : (IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading")));
+            Fail(sTest == TestId::WalkStop ? "R25 did not finish loading" : (sTest == TestId::MuseumTalk ? "MS2 did not finish loading" : (sTest == TestId::CatPet ? "RC3 did not finish loading" : (IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading"))));
             return;
         }
         if(!SceneReady() || gActionManager.IsActionPlaying())
@@ -471,6 +498,16 @@ void SceneTestRunner::Update()
                 // the callback starts the listen fidget, which starts another animation immediately.
                 // Compact the active list so that start reallocates it.
                 scene->GetAnimator()->SetCompactBeforeFinishCallbacks(true);
+            }
+            else if(sTest == TestId::WalkStop)
+            {
+                sWalkStartPosition = scene->GetEgo()->GetPosition();
+                Vector3 cameraPos = sWalkStartPosition + Vector3(40.0f, 35.0f, 40.0f);
+                LookAt(scene, cameraPos, sWalkStartPosition, -0.25f);
+                WalkerBoundary* boundary = scene->GetSceneData()->GetWalkerBoundary();
+                Vector3 dest = sWalkStartPosition + Vector3(0.0f, 0.0f, -70.0f);
+                sWalkDestPosition = boundary->FindNearestWalkablePosition(dest);
+                sWalkDestPosition.y = scene->GetFloorY(sWalkDestPosition);
             }
             else
             {
@@ -638,6 +675,24 @@ void SceneTestRunner::Update()
             return;
         }
 
+        if(sTest == TestId::WalkStop)
+        {
+            if(!ego->IsActive())
+            {
+                Fail("Gabe is not active before the walk stop");
+                return;
+            }
+            sWalkCallbackFired = false;
+            sSawWalk = false;
+            sHaveShoeSeparation = false;
+            sSawStride = false;
+            ego->WalkToBestEffort(sWalkDestPosition, Heading::None, [](){ sWalkCallbackFired = true; });
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: walking Gabe to a nearby spot");
+            return;
+        }
+
         if(sTest == TestId::JeanDesk)
         {
             GKActor* jean = scene->GetActorByNoun("JEAN");
@@ -695,6 +750,111 @@ void SceneTestRunner::Update()
 
     if(sPhase != Phase::WatchAction)
     {
+        return;
+    }
+
+    if(sTest == TestId::WalkStop)
+    {
+        const CharacterConfig* config = ego->GetConfig();
+        MeshRenderer* meshRenderer = ego->GetMeshRenderer();
+        if(config == nullptr || meshRenderer == nullptr)
+        {
+            Fail("Gabe has no walk meshes");
+            return;
+        }
+        Mesh* leftShoe = meshRenderer->GetMesh(config->leftShoeAxesMeshIndex);
+        Mesh* rightShoe = meshRenderer->GetMesh(config->rightShoeAxesMeshIndex);
+        if(leftShoe == nullptr || rightShoe == nullptr)
+        {
+            Fail("Gabe shoe meshes are missing");
+            return;
+        }
+
+        float separation = Math::Abs(leftShoe->GetMeshToLocalMatrix().GetTranslation().z - rightShoe->GetMeshToLocalMatrix().GetTranslation().z);
+        if(ego->GetWalker()->IsWalking())
+        {
+            sSawWalk = true;
+        }
+        if(separation >= 16.0f)
+        {
+            sSawStride = true;
+        }
+
+        // A cut cycle jumps from a long stride to the stand pose in one frame.
+        // Finishing the current stride brings that separation down gradually.
+        if(sHaveShoeSeparation && sSawStride && (sPrevShoeSeparation - separation) > 14.0f && separation < 4.0f)
+        {
+            Logf("SCENE TEST: shoe separation jumped from %.1f to %.1f", sPrevShoeSeparation, separation);
+            Fail("walk stop skipped the final stride and snapped to stand");
+            return;
+        }
+        // Near the destination, the last stride still has to carry him. A pinned finish
+        // leaves the walk animation playing while his position stays put.
+        float frameMove = 0.0f;
+        if(sHaveLastEgoPosition)
+        {
+            frameMove = FlatDistance(ego->GetPosition(), sLastEgoPosition);
+        }
+        sLastEgoPosition = ego->GetPosition();
+        sHaveLastEgoPosition = true;
+        if(ego->GetWalker()->IsWalking()
+            && FlatDistance(ego->GetPosition(), sWalkDestPosition) <= 16.0f
+            && sHaveShoeSeparation
+            && Math::Abs(separation - sPrevShoeSeparation) > 1.0f
+            && separation > 6.0f
+            && frameMove < 0.15f)
+        {
+            ++sFrozenFinishFrames;
+            if(sFrozenFinishFrames >= 4)
+            {
+                Fail("walk stop held Gabe in place while the stride was still finishing");
+                return;
+            }
+        }
+        else
+        {
+            sFrozenFinishFrames = 0;
+        }
+
+        sPrevShoeSeparation = separation;
+        sHaveShoeSeparation = true;
+
+        if(sWalkCallbackFired || (sSawWalk && !ego->GetWalker()->IsWalking()))
+        {
+            if(!sSawWalk)
+            {
+                Fail("Gabe reached the walk destination without walking");
+                return;
+            }
+            if(!sSawStride)
+            {
+                Fail("Gabe never reached a walking stride");
+                return;
+            }
+            if(separation > 6.0f)
+            {
+                Logf("SCENE TEST: walk ended with shoe separation %.1f", separation);
+                Fail("walk ended before the feet came together");
+                return;
+            }
+            if(FlatDistance(ego->GetPosition(), sWalkDestPosition) > 12.0f)
+            {
+                Fail("Gabe did not stop at the walk destination");
+                return;
+            }
+            if(frameMove > 1.5f)
+            {
+                Fail("walk stop snapped onto the destination");
+                return;
+            }
+            PassCurrent("walk stop, Gabe finished the stride and stood");
+            return;
+        }
+
+        if(TimedOut(kActionTimeoutMs))
+        {
+            Fail("walk stop did not finish");
+        }
         return;
     }
 

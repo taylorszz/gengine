@@ -3,6 +3,7 @@
 #include "ActionManager.h"
 #include "Actor.h"
 #include "Animation.h"
+#include "AnimationNodes.h"
 #include "Animator.h"
 #include "BSP.h"
 #include "Camera.h"
@@ -10,16 +11,20 @@
 #include "Debug.h"
 #include "Frustum.h"
 #include "GKActor.h"
+#include "GMath.h"
 #include "Heading.h"
 #include "Interpolate.h"
 #include "LineSegment.h"
+#include "Mesh.h"
 #include "MeshRenderer.h"
 #include "Ray.h"
 #include "Renderer.h"
 #include "ReportManager.h"
 #include "SceneManager.h"
 #include "StringUtil.h"
+#include "Submesh.h"
 #include "Vector3.h"
+#include "VertexAnimation.h"
 #include "WalkerBoundary.h"
 
 //#define DEBUG_WALKER
@@ -128,10 +133,9 @@ void Walker::WalkToSee(GKObject* target, const std::function<void()>& finishCall
         }
 
         // If we were walking, we no longer need to!
-        // We should stop our walk, play walk end anim, and do the turn to face.
+        // Leave the cycle playing so FollowPathEnd can finish the current stride.
         if(currentWalkOp > WalkOp::None && currentWalkOp < WalkOp::FollowPathEnd)
         {
-            StopAllWalkAnimations();
             mWalkActions.push_back(WalkOp::FollowPathEnd);
         }
         OutputWalkerPlan();
@@ -201,7 +205,12 @@ void Walker::SkipToEnd(bool alsoSkipWalkEndAnim)
     }
 
     // Stop all walk animations, since we're about to force the walk end anim to play.
+    // Capture the finish state first: the path is already empty while the stride settles.
+    bool finishingWalk = mFinishingWalk || currentWalkOp == WalkOp::FollowPathEnd;
     StopAllWalkAnimations();
+    mFinishingWalk = false;
+    ClearStandMorph();
+    mSkipWalkFinish = true;
 
     // Sample walk start anim to ensure 3d model is in a sane default state, facing straight ahead.
     gSceneManager.GetScene()->GetAnimator()->Sample(mWalkStartAnim, 0);
@@ -237,6 +246,17 @@ void Walker::SkipToEnd(bool alsoSkipWalkEndAnim)
 
         // Do the warp!
         mGKOwner->SetPosition(warpPos);
+        mGKOwner->SetHeading(Heading::FromDirection(warpDir));
+    }
+    else if(finishingWalk)
+    {
+        // The path is already cleared while the stride finishes. Skip still has to land on that walk's goal.
+        Vector3 warpDir = mGKOwner->GetHeading().ToDirection();
+        if(!mWalkActions.empty() && mWalkActions.front() == WalkOp::TurnToFace)
+        {
+            warpDir = mTurnToFaceDir;
+        }
+        mGKOwner->SetPosition(mWalkEndPosition);
         mGKOwner->SetHeading(Heading::FromDirection(warpDir));
     }
 
@@ -280,6 +300,8 @@ void Walker::StopWalk()
 
     // Stop any walk anims in progress.
     StopAllWalkAnimations();
+    mFinishingWalk = false;
+    ClearStandMorph();
 }
 
 bool Walker::AtPosition(const Vector3& position, float maxDistance)
@@ -390,6 +412,10 @@ void Walker::OnUpdate(float deltaTime)
                 }
                 NextAction();
             }
+            else if(ShouldBeginWalkFinish())
+            {
+                ArriveAtGoal();
+            }
             else
             {
                 Vector3 toNext = mPath.back() - GetOwner()->GetPosition();
@@ -408,6 +434,10 @@ void Walker::OnUpdate(float deltaTime)
                     mWalkActions.pop_back();
                 }
                 NextAction();
+            }
+            else if(ShouldBeginWalkFinish())
+            {
+                ArriveAtGoal();
             }
             else
             {
@@ -437,6 +467,12 @@ void Walker::OnUpdate(float deltaTime)
                 // Path is finished - move on to next step in sequence.
                 PopAndNextAction();
             }
+            else if(ShouldBeginWalkFinish())
+            {
+                // Start the finishing stride while there is still ground to cover, so the
+                // plant lands near the destination instead of walking the last step in place.
+                ArriveAtGoal();
+            }
             else // Otherwise, just keep on following that path!
             {
                 // If walk anim has ended, we need to start it again.
@@ -453,11 +489,8 @@ void Walker::OnUpdate(float deltaTime)
         }
         else if(currentWalkOp == WalkOp::FollowPathEnd)
         {
-            // The walker is allowed to start any "turn to face" while playing the stop walking anim.
-            if(mWalkActions.front() == WalkOp::TurnToFace)
-            {
-                TurnToFace(deltaTime, mTurnToFaceDir, kTurnSpeed);
-            }
+            // Finish the current stride first. Turning waits until the stand pose is sampled.
+            UpdateWalkFinish(deltaTime);
         }
         else if(currentWalkOp == WalkOp::TurnToFace)
         {
@@ -471,6 +504,13 @@ void Walker::OnUpdate(float deltaTime)
                 PopAndNextAction();
             }
         }
+    }
+
+    float shoeSeparation = 0.0f;
+    if(GetShoeSeparation(shoeSeparation))
+    {
+        mPrevShoeSeparation = shoeSeparation;
+        mHasPrevShoeSeparation = true;
     }
 
     // Check if we exited any desired region.
@@ -502,6 +542,12 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
 
     // Save finish callback.
     mFinishedPathCallback = finishCallback;
+    mFinishingWalk = false;
+    mHasPrevShoeSeparation = false;
+    mFinishSawOpenStride = false;
+    mHasPrevFinishDist = false;
+    ClearStandMorph();
+    mWalkEndPosition = Vector3::Zero;
 
     // Time to create a new walk plan.
     WalkOp currentWalkOp = GetCurrentWalkOp();
@@ -829,6 +875,11 @@ void Walker::NextAction()
             {
                 PopAndNextAction();
             }
+            else if(mFinishingWalk)
+            {
+                // A short walk can reach the destination during the start anim. Keep the cycle going.
+                mNeedContinueWalkAnim = true;
+            }
         });
     }
     else if(currentWalkOp == WalkOp::FollowPathStartTurnLeft)
@@ -846,6 +897,10 @@ void Walker::NextAction()
             if(!mWalkActions.empty() && mWalkActions.back() <= WalkOp::FollowPathStartTurnRight)
             {
                 PopAndNextAction();
+            }
+            else if(mFinishingWalk)
+            {
+                mNeedContinueWalkAnim = true;
             }
         });
     }
@@ -865,6 +920,10 @@ void Walker::NextAction()
             {
                 PopAndNextAction();
             }
+            else if(mFinishingWalk)
+            {
+                mNeedContinueWalkAnim = true;
+            }
         });
     }
     else if(currentWalkOp == WalkOp::FollowPath)
@@ -879,34 +938,41 @@ void Walker::NextAction()
         #if defined(DEBUG_WALKER)
         std::cout << "Follow Path End" << std::endl;
         #endif
-        StopAllWalkAnimations();
 
-        // While testing the original game, I noticed that "walk end" anims don't seem to actually ever be used!
-        // For example, if you insert a "scene texture swap" anim node into the walk end anim, it never happens. But it will if you put it in walk start/continue anims.
-        // So, perhaps they intended to use "walk end" anims, but then decided not to for some reason?
-        /*
-        AnimParams animParams;
-        animParams.animation = mCharConfig->walkStopAnim;
-        animParams.allowMove = true;
-        animParams.parent = mGKOwner->GetMeshRenderer()->GetOwner();
-        animParams.fromAutoScript = mFromAutoscript;
-        animParams.finishCallback = std::bind(&Walker::PopAndNextAction, this);
-        gSceneManager.GetScene()->GetAnimator()->Start(animParams);
-        */
-
-        // If I had to guess, why "walk end" anims weren't used: it's too hard to 100% ensure the walker ends up at the correct final position!
-        // To absolutely ensure that, let's set the owner to the final position just to be sure (except for when we don't care about exact end position, such as a walk-to-see situation).
-        if(mWalkToSeeTarget == nullptr)
+        // While testing the original game, walk-end anims don't seem to actually ever be used.
+        // A scene texture swap inserted into the walk-end anim never happens, but it will if
+        // put in the walk start or continue anims. The walk cycle itself brings the feet
+        // together, then the pose blends into stand.
+        //
+        // 38c6d273 stopped the walk here and sampled stand immediately, which cuts the cycle
+        // and jumps. Keep walking through the current stride, then settle onto the destination.
+        if(mWalkToSeeTarget != nullptr)
         {
-            mGKOwner->SetPosition(mFinalPosition);
+            mWalkEndPosition = mGKOwner->GetPosition();
+        }
+        else if(!mArrivingAtGoal)
+        {
+            mWalkEndPosition = mFinalPosition;
         }
 
-        // Sampling the walk start anim ensures that the walker is in a default pose, looking straight ahead, before any "turn to face" logic occurs.
-        // Without this, the "turn to face" logic might happen when the walker was in the middle of a long stride, and the turn behavior would look all wrong.
-        gSceneManager.GetScene()->GetAnimator()->Sample(mWalkStartAnim, 0);
+        if(mSkipWalkFinish)
+        {
+            mSkipWalkFinish = false;
+            StopAllWalkAnimations();
+            if(mWalkToSeeTarget == nullptr)
+            {
+                mGKOwner->SetPosition(mWalkEndPosition);
+            }
+            gSceneManager.GetScene()->GetAnimator()->Sample(mWalkStartAnim, 0);
+            PopAndNextAction();
+            return;
+        }
+        mSkipWalkFinish = false;
 
-        // No anim to play, so just move right on to the next walk action.
-        PopAndNextAction();
+        mFinishingWalk = true;
+        mFinishSawOpenStride = false;
+        mHasPrevFinishDist = false;
+        UpdateWalkFinish(0.0f);
     }
     else if(currentWalkOp == WalkOp::TurnToFace)
     {
@@ -1536,8 +1602,9 @@ void Walker::ArriveAtGoal()
     const Vector3 goal = mPath.front();
 
     mArrivingAtGoal = true;
-    StopAllWalkAnimations();
-    mGKOwner->SetPosition(goal);
+    // Leave the walk cycle playing and keep its root motion. FollowPathEnd finishes the
+    // stride from this pose, then stands on the goal.
+    mWalkEndPosition = goal;
     mPath.clear();
     mHasPrevWalkPosition = false;
     mTrackingGoalDist = false;
@@ -1558,9 +1625,24 @@ void Walker::ArriveAtGoal()
 
 void Walker::CatchGoalAfterRootMotion()
 {
-    if(mArrivingAtGoal || mWalkToSeeTarget != nullptr || mPath.empty()) { return; }
+    if(mArrivingAtGoal) { return; }
 
     WalkOp currentWalkOp = GetCurrentWalkOp();
+    // The finishing stride keeps its root motion so the last steps still carry him.
+    // FinishWalkToStand places him on the destination after the feet plant.
+    if(currentWalkOp == WalkOp::FollowPathEnd && mFinishingWalk)
+    {
+        return;
+    }
+
+    if(mWalkToSeeTarget != nullptr || mPath.empty()) { return; }
+
+    if(ShouldBeginWalkFinish())
+    {
+        ArriveAtGoal();
+        return;
+    }
+
     if(currentWalkOp != WalkOp::FollowPath
         && currentWalkOp != WalkOp::FollowPathStart
         && currentWalkOp != WalkOp::FollowPathStartTurnLeft
@@ -1594,10 +1676,9 @@ void Walker::CatchGoalAfterRootMotion()
             Vector3 toGoal = mPath.front() - curr;
             toGoal.y = 0.0f;
             const float dist = toGoal.GetLength();
-            // A long exact walk-in can finish once he's a step from the door. A floor click
-            // keeps walking until the last node. A short walk into a new camera is only that
-            // last step, so let it play out.
-            const bool closeEnough = mMustReachDestination && mGoalTrackStart >= 40.0f && dist <= 12.0f;
+            // A long exact walk-in can finish once the remaining stride will land him by
+            // the door. A floor click uses the same plant timing on the last node.
+            const bool closeEnough = mMustReachDestination && mGoalTrackStart >= 40.0f && ShouldBeginWalkFinish();
             const bool walkedPast = mMustReachDestination && wasTracking && dist > previousClosest + 30.0f;
             if(closeEnough || walkedPast)
             {
@@ -1702,6 +1783,322 @@ void Walker::StopAllWalkAnimations()
     gSceneManager.GetScene()->GetAnimator()->Stop(mWalkStartTurnLeftAnim, true);
     gSceneManager.GetScene()->GetAnimator()->Stop(mWalkStartTurnRightAnim, true);
     gSceneManager.GetScene()->GetAnimator()->Stop(mWalkLoopAnim, true);
+
+    // Animator::Stop ignores an ANM that already finished, but that ANM's vertex clip can
+    // still be playing. The next vertex update would reapply the last stride and undo the stand pose.
+    if(mGKOwner != nullptr)
+    {
+        mGKOwner->StopAnimation(nullptr);
+    }
+}
+
+bool Walker::GetShoeSeparation(float& outSeparation) const
+{
+    outSeparation = 0.0f;
+    if(mCharConfig == nullptr || mGKOwner->GetMeshRenderer() == nullptr) { return false; }
+
+    Mesh* leftShoe = mGKOwner->GetMeshRenderer()->GetMesh(mCharConfig->leftShoeAxesMeshIndex);
+    Mesh* rightShoe = mGKOwner->GetMeshRenderer()->GetMesh(mCharConfig->rightShoeAxesMeshIndex);
+    if(leftShoe == nullptr || rightShoe == nullptr) { return false; }
+
+    float leftZ = leftShoe->GetMeshToLocalMatrix().GetTranslation().z;
+    float rightZ = rightShoe->GetMeshToLocalMatrix().GetTranslation().z;
+    outSeparation = Math::Abs(leftZ - rightZ);
+    return true;
+}
+
+bool Walker::WalkFeetTogether() const
+{
+    float separation = 0.0f;
+    if(!GetShoeSeparation(separation)) { return false; }
+
+    // GabWalk brings the shoes within about 5 units when a step plants. That is the
+    // end of the current stride, not a cue to start another one.
+    const float kFeetTogether = 5.0f;
+    return separation <= kFeetTogether;
+}
+
+bool Walker::WalkPlanted() const
+{
+    float separation = 0.0f;
+    if(!GetShoeSeparation(separation) || separation > 5.0f) { return false; }
+
+    // The tightest plant is the low point of the cycle. Stopping on the way down
+    // still leaves a visible step into the stand pose.
+    return !mHasPrevShoeSeparation || separation >= mPrevShoeSeparation - 0.05f;
+}
+
+float Walker::RemainingStrideTravel() const
+{
+    float separation = 0.0f;
+    if(!GetShoeSeparation(separation) || separation <= 5.0f) { return 0.0f; }
+
+    // GabWalk moves about 0.65 units for each unit the shoes close toward a plant.
+    return (separation - 4.0f) * 0.65f;
+}
+
+bool Walker::ShouldBeginWalkFinish() const
+{
+    if(mWalkToSeeTarget != nullptr || mPath.empty() || mPath.size() > 2) { return false; }
+
+    WalkOp currentWalkOp = GetCurrentWalkOp();
+    if(currentWalkOp != WalkOp::FollowPath
+        && currentWalkOp != WalkOp::FollowPathStart
+        && currentWalkOp != WalkOp::FollowPathStartTurnLeft
+        && currentWalkOp != WalkOp::FollowPathStartTurnRight)
+    {
+        return false;
+    }
+
+    Vector3 toGoal = mPath.front() - mGKOwner->GetPosition();
+    toGoal.y = 0.0f;
+    const float dist = toGoal.GetLength();
+    if(dist <= 0.01f) { return true; }
+
+    // Only start the finish once he is walking toward the goal. Starting during the
+    // opening turn lets the stride carry him the wrong way.
+    Vector3 goalDir = toGoal / dist;
+    if(Vector3::Dot(mGKOwner->GetForward(), goalDir) < 0.7f) { return false; }
+
+    float separation = 0.0f;
+    if(!GetShoeSeparation(separation)) { return false; }
+
+    // A plant this close can settle immediately. Starting a finish from a farther plant
+    // walks another full stride and lands past the destination.
+    if(separation <= 5.0f) { return dist <= 6.0f; }
+
+    // Wait for the stride that is already closing. An opening stride still has a full
+    // step to go, and finishing then plants past the destination.
+    const bool closing = mHasPrevShoeSeparation && separation <= mPrevShoeSeparation + 0.25f;
+    if(!closing) { return false; }
+
+    // Start the finishing stride when the remaining plant travel matches the distance
+    // left, so the last steps still move him and land near the destination.
+    return dist <= RemainingStrideTravel() + 2.0f;
+}
+
+bool Walker::ShouldSettleWalkFinish() const
+{
+    Vector3 toDest = mWalkEndPosition - mGKOwner->GetPosition();
+    toDest.y = 0.0f;
+    const float dist = toDest.GetLength();
+
+    // The path can end in the middle of a long stride already on the destination.
+    // Continuing that stride walks past the goal and then snaps back.
+    if(dist <= 2.5f && RemainingStrideTravel() > dist + 4.0f)
+    {
+        return true;
+    }
+    if(mHasPrevFinishDist && dist > mPrevFinishDist + 0.4f && mPrevFinishDist <= 4.0f)
+    {
+        return true;
+    }
+    return false;
+}
+
+VertexAnimation* Walker::GetStandVertexAnimation() const
+{
+    if(mWalkStartAnim == nullptr) { return nullptr; }
+    const std::vector<VertexAnimNode*>& nodes = mWalkStartAnim->GetVertexAnimNodes();
+    if(nodes.empty()) { return nullptr; }
+    return nodes.front()->vertexAnimation;
+}
+
+void Walker::ClearStandMorph()
+{
+    mMorphingToStand = false;
+    mStandMorphTimer = 0.0f;
+    mStandMorphFrom.clear();
+    mStandMorphTo.clear();
+}
+
+void Walker::CaptureStandMorphPose(std::vector<StandMorphMesh>& outPose) const
+{
+    outPose.clear();
+    MeshRenderer* meshRenderer = mGKOwner->GetMeshRenderer();
+    if(meshRenderer == nullptr) { return; }
+
+    const std::vector<Mesh*>& meshes = meshRenderer->GetMeshes();
+    outPose.resize(meshes.size());
+    for(size_t i = 0; i < meshes.size(); ++i)
+    {
+        outPose[i].transform = meshes[i]->GetMeshToLocalMatrix();
+        const std::vector<Submesh*>& submeshes = meshes[i]->GetSubmeshes();
+        outPose[i].modelPositions.resize(submeshes.size());
+        for(size_t j = 0; j < submeshes.size(); ++j)
+        {
+            const unsigned int vertexCount = submeshes[j]->GetVertexCount();
+            outPose[i].modelPositions[j].resize(vertexCount);
+            float* positions = submeshes[j]->GetPositions();
+            for(unsigned int v = 0; v < vertexCount; ++v)
+            {
+                Vector3 local(positions[v * 3], positions[v * 3 + 1], positions[v * 3 + 2]);
+                outPose[i].modelPositions[j][v] = outPose[i].transform.TransformPoint(local);
+            }
+        }
+    }
+}
+
+void Walker::ConvertStandMorphPose(std::vector<StandMorphMesh>& pose, const Matrix4& oldToNew) const
+{
+    for(StandMorphMesh& meshPose : pose)
+    {
+        meshPose.transform = oldToNew * meshPose.transform;
+        for(std::vector<Vector3>& submeshPositions : meshPose.modelPositions)
+        {
+            for(Vector3& position : submeshPositions)
+            {
+                position = oldToNew.TransformPoint(position);
+            }
+        }
+    }
+}
+
+void Walker::ApplyStandMorph(float t)
+{
+    MeshRenderer* meshRenderer = mGKOwner->GetMeshRenderer();
+    if(meshRenderer == nullptr) { return; }
+
+    t = Math::Clamp(t, 0.0f, 1.0f);
+    const std::vector<Mesh*>& meshes = meshRenderer->GetMeshes();
+    for(size_t i = 0; i < meshes.size() && i < mStandMorphFrom.size() && i < mStandMorphTo.size(); ++i)
+    {
+        Matrix4 meshTransform = Matrix4::Lerp(mStandMorphFrom[i].transform, mStandMorphTo[i].transform, t);
+        meshes[i]->SetMeshToLocalMatrix(meshTransform);
+        Matrix4 meshInverse = Matrix4::Inverse(meshTransform);
+
+        const std::vector<Submesh*>& submeshes = meshes[i]->GetSubmeshes();
+        for(size_t j = 0; j < submeshes.size() && j < mStandMorphFrom[i].modelPositions.size() && j < mStandMorphTo[i].modelPositions.size(); ++j)
+        {
+            const unsigned int vertexCount = submeshes[j]->GetVertexCount();
+            if(mStandMorphFrom[i].modelPositions[j].size() < vertexCount || mStandMorphTo[i].modelPositions[j].size() < vertexCount)
+            {
+                continue;
+            }
+
+            std::vector<Vector3> blended(vertexCount);
+            for(unsigned int v = 0; v < vertexCount; ++v)
+            {
+                Vector3 modelPosition = Vector3::Lerp(mStandMorphFrom[i].modelPositions[j][v], mStandMorphTo[i].modelPositions[j][v], t);
+                blended[v] = meshInverse.TransformPoint(modelPosition);
+            }
+            submeshes[j]->SetPositions(reinterpret_cast<float*>(blended.data()));
+        }
+    }
+}
+
+void Walker::BeginStandMorph()
+{
+    StopAllWalkAnimations();
+    CaptureStandMorphPose(mStandMorphFrom);
+
+    MeshRenderer* meshRenderer = mGKOwner->GetMeshRenderer();
+    Matrix4 oldModelWorld = Matrix4::Identity;
+    if(meshRenderer != nullptr && meshRenderer->GetOwner() != nullptr)
+    {
+        oldModelWorld = meshRenderer->GetOwner()->GetTransform()->GetLocalToWorldMatrix();
+    }
+
+    mStandMorphStartPos = mGKOwner->GetPosition();
+    mStandMorphTimer = 0.0f;
+
+    // Stand sampling rebases the model onto the actor. Convert the walk pose into that
+    // same space so the blend does not stretch the mesh between the two hip offsets.
+    gSceneManager.GetScene()->GetAnimator()->Sample(mWalkStartAnim, 0);
+    if(meshRenderer != nullptr && meshRenderer->GetOwner() != nullptr)
+    {
+        Matrix4 newModelWorld = meshRenderer->GetOwner()->GetTransform()->GetLocalToWorldMatrix();
+        ConvertStandMorphPose(mStandMorphFrom, Matrix4::Inverse(newModelWorld) * oldModelWorld);
+    }
+    CaptureStandMorphPose(mStandMorphTo);
+
+    mMorphingToStand = true;
+    ApplyStandMorph(0.0f);
+}
+
+void Walker::UpdateStandMorph(float deltaTime)
+{
+    // About three animation frames. Long enough to settle the pose, short enough
+    // that the stop does not hang after the last step.
+    const float kStandMorphDuration = 0.22f;
+    mStandMorphTimer += deltaTime;
+    float t = Math::Clamp(mStandMorphTimer / kStandMorphDuration, 0.0f, 1.0f);
+    ApplyStandMorph(t);
+
+    if(mWalkToSeeTarget == nullptr)
+    {
+        Vector3 eased = Vector3::Lerp(mStandMorphStartPos, mWalkEndPosition, t);
+        eased.y = mGKOwner->GetPosition().y;
+        mGKOwner->SetPosition(eased);
+    }
+
+    if(t >= 1.0f)
+    {
+        FinishWalkToStand();
+    }
+}
+
+void Walker::FinishWalkToStand()
+{
+    StopAllWalkAnimations();
+    mFinishingWalk = false;
+    ClearStandMorph();
+
+    // If I had to guess, why walk-end anims weren't used: it's too hard to 100% ensure
+    // the walker ends up at the correct final position. Place him on the destination
+    // after the stride finishes, except for a walk-to-see, where the exact end position
+    // does not matter.
+    if(mWalkToSeeTarget == nullptr)
+    {
+        mGKOwner->SetPosition(mWalkEndPosition);
+    }
+
+    // Sampling the walk start anim ensures the walker is in a default pose, looking
+    // straight ahead, before any turn-to-face logic occurs. Without this, the turn can
+    // happen in the middle of a long stride, and the turn behavior looks all wrong.
+    gSceneManager.GetScene()->GetAnimator()->Sample(mWalkStartAnim, 0);
+
+    if(!mWalkActions.empty() && mWalkActions.back() == WalkOp::FollowPathEnd)
+    {
+        PopAndNextAction();
+    }
+}
+
+void Walker::UpdateWalkFinish(float deltaTime)
+{
+    if(!mFinishingWalk) { return; }
+
+    if(mMorphingToStand)
+    {
+        UpdateStandMorph(deltaTime);
+        return;
+    }
+
+    // A start or loop can end while the stride is still finishing. Continue the cycle.
+    if(mNeedContinueWalkAnim)
+    {
+        PlayWalkLoopAnim(false);
+    }
+
+    Vector3 toDest = mWalkEndPosition - mGKOwner->GetPosition();
+    toDest.y = 0.0f;
+    const float dist = toDest.GetLength();
+    if(!WalkFeetTogether())
+    {
+        mFinishSawOpenStride = true;
+    }
+
+    // One walk cycle is about 1.4s. If the plant never shows up, settle from the current pose.
+    const float kFinishTimeout = 2.0f;
+    const bool planted = WalkPlanted() && (mFinishSawOpenStride || dist <= 6.0f);
+    if(planted || ShouldSettleWalkFinish() || mCurrentWalkActionTimer >= kFinishTimeout)
+    {
+        BeginStandMorph();
+        UpdateStandMorph(0.0f);
+    }
+
+    mPrevFinishDist = dist;
+    mHasPrevFinishDist = true;
 }
 
 void Walker::OutputWalkerPlan()

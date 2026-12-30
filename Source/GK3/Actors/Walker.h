@@ -12,6 +12,7 @@
 #include <functional>
 #include <vector>
 
+#include "Matrix4.h"
 #include "Vector3.h"
 
 class Animation;
@@ -152,6 +153,30 @@ private:
     // If true, need to continue walk anim during next update loop.
     bool mNeedContinueWalkAnim = false;
 
+    // Destination reached, but the current stride is still finishing.
+    bool mFinishingWalk = false;
+    // A skipped walk already sampled the stand pose. Do not start the finish from there.
+    bool mSkipWalkFinish = false;
+    Vector3 mWalkEndPosition;
+    float mPrevShoeSeparation = 0.0f;
+    bool mHasPrevShoeSeparation = false;
+    // Finish started on a plant. Keep walking until the next plant, unless already close.
+    bool mFinishSawOpenStride = false;
+    float mPrevFinishDist = 0.0f;
+    bool mHasPrevFinishDist = false;
+
+    // After the plant, blend the walk pose into stand and ease onto the destination.
+    bool mMorphingToStand = false;
+    float mStandMorphTimer = 0.0f;
+    Vector3 mStandMorphStartPos;
+    struct StandMorphMesh
+    {
+        Matrix4 transform;
+        std::vector<std::vector<Vector3>> modelPositions;
+    };
+    std::vector<StandMorphMesh> mStandMorphFrom;
+    std::vector<StandMorphMesh> mStandMorphTo;
+
     // If true, actor is allowed to skip walks during action skip. Otherwise, the whole walk must be simulated.
     // Only use case is the demon in the final fight so far.
     bool mAllowWalkSkip = true;
@@ -193,6 +218,24 @@ private:
 
     void PlayWalkLoopAnim(bool fromWalkStart);
     void StopAllWalkAnimations();
+
+    // After the destination is reached, keep the walk cycle and its root motion going
+    // until the feet come together, then blend into stand. Walk-end anims are not played.
+    void UpdateWalkFinish(float deltaTime);
+    bool GetShoeSeparation(float& outSeparation) const;
+    bool WalkFeetTogether() const;
+    bool WalkPlanted() const;
+    float RemainingStrideTravel() const;
+    bool ShouldBeginWalkFinish() const;
+    bool ShouldSettleWalkFinish() const;
+    void BeginStandMorph();
+    void UpdateStandMorph(float deltaTime);
+    void ApplyStandMorph(float t);
+    void CaptureStandMorphPose(std::vector<StandMorphMesh>& outPose) const;
+    void ConvertStandMorphPose(std::vector<StandMorphMesh>& pose, const Matrix4& oldToNew) const;
+    VertexAnimation* GetStandVertexAnimation() const;
+    void ClearStandMorph();
+    void FinishWalkToStand();
 
     void OutputWalkerPlan();
 };
