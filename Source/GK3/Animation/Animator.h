@@ -85,6 +85,10 @@ public:
     void Sample(Animation* animation, int frame);
     void Sample(Animation* animation, int frame, const std::string& modelName);
 
+    // Scene tests turn this on so a finish callback that starts another animation
+    // reallocates the active list. That is the museum talk crash path.
+    void SetCompactBeforeFinishCallbacks(bool compact) { mCompactBeforeFinishCallbacks = compact; }
+
 protected:
     void OnUpdate(float deltaTime) override;
     void OnLateUpdate(float deltaTime) override;
@@ -92,6 +96,9 @@ protected:
 private:
     // Animations that are currently active.
     std::vector<AnimationState> mActiveAnimations;
+
+    // When true, shrink the active list before finish callbacks so the next Start reallocates it.
+    bool mCompactBeforeFinishCallbacks = false;
 
     void ExecuteFrame(int animIndex, int frameNumber);
 };

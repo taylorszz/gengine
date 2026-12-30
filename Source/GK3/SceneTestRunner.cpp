@@ -3,8 +3,10 @@
 #include <SDL.h>
 
 #include "ActionManager.h"
+#include "Animator.h"
 #include "Camera.h"
 #include "Collisions.h"
+#include "DialogueManager.h"
 #include "GameCamera.h"
 #include "GameProgress.h"
 #include "GEngine.h"
@@ -36,6 +38,7 @@ namespace
         OnCameraWarp,
         WaitedHang,
         CatPet,
+        MuseumTalk,
         Finished
     };
 
@@ -170,6 +173,10 @@ namespace
         {
             sTest = TestId::CatPet;
         }
+        else if(sTest == TestId::CatPet)
+        {
+            sTest = TestId::MuseumTalk;
+        }
         else
         {
             sExitCode = 0;
@@ -261,6 +268,10 @@ namespace
         if(sTest == TestId::CatPet)
         {
             return scene->GetSceneObjectByNoun("CAT") != nullptr;
+        }
+        if(sTest == TestId::MuseumTalk)
+        {
+            return scene->GetActorByNoun("GIRARD") != nullptr;
         }
         return true;
     }
@@ -373,6 +384,13 @@ void SceneTestRunner::Update()
             gLocationManager.SetLocation("RC3");
             gSceneManager.LoadScene("RC3");
         }
+        else if(sTest == TestId::MuseumTalk)
+        {
+            Log("SCENE TEST: Girard talk at MS2 110A");
+            gGameProgress.SetTimeblock(Timeblock("110A"));
+            gLocationManager.SetLocation("MS2");
+            gSceneManager.LoadScene("MS2");
+        }
         else
         {
             if(sTest == TestId::ChurchLookSkip)
@@ -395,7 +413,7 @@ void SceneTestRunner::Update()
     {
         if(TimedOut(kLoadTimeoutMs))
         {
-            Fail(sTest == TestId::CatPet ? "RC3 did not finish loading" : (IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading"));
+            Fail(sTest == TestId::MuseumTalk ? "MS2 did not finish loading" : (sTest == TestId::CatPet ? "RC3 did not finish loading" : (IsLobbyTest() ? "lobby did not finish loading" : "church scene did not finish loading")));
             return;
         }
         if(!SceneReady() || gActionManager.IsActionPlaying())
@@ -441,6 +459,18 @@ void SceneTestRunner::Update()
                 GameCamera* gameCamera = scene->GetCamera();
                 gameCamera->SetPosition(kCatCamera);
                 gameCamera->SetAngle(kCatCameraYaw, kCatCameraPitch);
+            }
+            else if(sTest == TestId::MuseumTalk)
+            {
+                if(!scene->InitEgoPosition("FR_RC2"))
+                {
+                    Fail("could not place Gabe at the museum entrance");
+                    return;
+                }
+                // Talking to Girard plays GabLTalk3a. When that enter animation finishes,
+                // the callback starts the listen fidget, which starts another animation immediately.
+                // Compact the active list so that start reallocates it.
+                scene->GetAnimator()->SetCompactBeforeFinishCallbacks(true);
             }
             else
             {
@@ -585,6 +615,29 @@ void SceneTestRunner::Update()
             return;
         }
 
+        if(sTest == TestId::MuseumTalk)
+        {
+            GKActor* girard = scene->GetActorByNoun("GIRARD");
+            if(girard == nullptr)
+            {
+                Fail("Girard is missing");
+                return;
+            }
+            const Action* talk = gActionManager.GetAction("GIRARD", "TALK");
+            if(talk == nullptr)
+            {
+                Fail("could not talk to Girard");
+                return;
+            }
+            sActionStarted = false;
+            sEgoEnteredView = false;
+            scene->ExecuteAction(talk);
+            sPhase = Phase::WatchAction;
+            sPhaseStartMs = SDL_GetTicks();
+            Log("SCENE TEST: talking to Girard");
+            return;
+        }
+
         if(sTest == TestId::JeanDesk)
         {
             GKActor* jean = scene->GetActorByNoun("JEAN");
@@ -642,6 +695,28 @@ void SceneTestRunner::Update()
 
     if(sPhase != Phase::WatchAction)
     {
+        return;
+    }
+
+    if(sTest == TestId::MuseumTalk)
+    {
+        if(gActionManager.IsActionPlaying() || gDialogueManager.InConversation())
+        {
+            sActionStarted = true;
+        }
+        if(gDialogueManager.InConversation())
+        {
+            sEgoEnteredView = true;
+        }
+        if(sEgoEnteredView && !gActionManager.IsActionPlaying())
+        {
+            PassCurrent("Girard talk, conversation enter animation finished");
+            return;
+        }
+        if(TimedOut(kActionTimeoutMs))
+        {
+            Fail("Girard talk did not start the conversation");
+        }
         return;
     }
 

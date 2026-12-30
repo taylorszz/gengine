@@ -188,19 +188,36 @@ void Animator::OnUpdate(float deltaTime)
 void Animator::OnLateUpdate(float deltaTime)
 {
     // Process any finish callbacks.
+    // A callback can start another animation, which may reallocate mActiveAnimations.
+    // Copy each callback out first so the running callback is not destroyed by that reallocation.
     // FYI: This can lead to recursive sorts of things where new active animations are added or scene is changed (destroying the Animator!).
     // So, gotta be a bit careful here...
-    int size = mActiveAnimations.size();
+    if(mCompactBeforeFinishCallbacks)
+    {
+        mActiveAnimations.shrink_to_fit();
+    }
+    int size = static_cast<int>(mActiveAnimations.size());
+    std::vector<std::function<void()>> finishedCallbacks;
     for(int i = 0; i < size; ++i)
     {
         if(mActiveAnimations[i].done && mActiveAnimations[i].params.finishCallback != nullptr)
         {
-            mActiveAnimations[i].params.finishCallback();
+            finishedCallbacks.push_back(std::move(mActiveAnimations[i].params.finishCallback));
+            mActiveAnimations[i].params.finishCallback = nullptr;
+        }
+    }
+
+    for(std::function<void()>& callback : finishedCallbacks)
+    {
+        if(callback != nullptr)
+        {
+            callback();
         }
     }
 
     // Remove animations that are done.
-    for(int i = size - 1; i >= 0; --i)
+    // Callbacks may have added new animations, so walk the current list.
+    for(int i = static_cast<int>(mActiveAnimations.size()) - 1; i >= 0; --i)
     {
         if(mActiveAnimations[i].done)
         {
