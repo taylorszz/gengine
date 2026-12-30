@@ -179,6 +179,7 @@ private:
     bool IsWalkToSeeTargetInView(Vector3& outTurnToFaceDir) const;
     bool IsWalkToSeeTargetInView(const Vector3& headPosition, Vector3& outTurnToFaceDir) const;
     int FindPathNodeWhereWalkToSeeIsInView(Vector3& outInViewPos, Vector3& outTurnToFaceDir);
+    bool FindWalkToSeeDestination(Vector3& outDest);
 
     int FindEarliestPathNodeInsideActiveTriggerRegion(Vector3& outEnterTriggerRegionPos);
     bool SkipPathNodesOutsideFrustum();

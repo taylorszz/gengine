@@ -576,6 +576,23 @@ void Walker::WalkToInternal(const Vector3& position, const Heading& heading, con
             // Find the path.
             mWalkerBoundary->FindPath(startPos, endPos, mPath);
 
+            // The nearest walkable point to the target is not always a place the target can be seen from.
+            // If that happens, repath to a nearby walkable spot that actually has a view of the target.
+            if(mWalkToSeeTarget != nullptr && mCharConfig != nullptr && !mPath.empty())
+            {
+                Vector3 endHead = mPath.front();
+                endHead.y = gSceneManager.GetScene()->GetFloorY(endHead) + mCharConfig->walkerHeight;
+                Vector3 unusedFacing;
+                if(!IsWalkToSeeTargetInView(endHead, unusedFacing))
+                {
+                    Vector3 seeDest;
+                    if(FindWalkToSeeDestination(seeDest))
+                    {
+                        mWalkerBoundary->FindPath(startPos, seeDest, mPath);
+                    }
+                }
+            }
+
             // Add ourselves back to the walker boundary.
             mWalkerBoundary->AddWalker(this);
         }
@@ -1059,6 +1076,55 @@ int Walker::FindPathNodeWhereWalkToSeeIsInView(Vector3& outInViewPos, Vector3& o
     outInViewPos = seenPos;
     outTurnToFaceDir = facingDir;
     return pathNodeIndex;
+}
+
+bool Walker::FindWalkToSeeDestination(Vector3& outDest)
+{
+    if(mWalkToSeeTarget == nullptr || mWalkerBoundary == nullptr || mCharConfig == nullptr)
+    {
+        return false;
+    }
+
+    Scene* scene = gSceneManager.GetScene();
+    Vector3 target = mWalkToSeeTarget->GetAABB().GetCenter();
+    const float kSearchRadius = 160.0f;
+    const float kSearchStep = 8.0f;
+    float bestDistSq = kSearchRadius * kSearchRadius;
+    bool found = false;
+
+    for(float x = target.x - kSearchRadius; x <= target.x + kSearchRadius; x += kSearchStep)
+    {
+        for(float z = target.z - kSearchRadius; z <= target.z + kSearchRadius; z += kSearchStep)
+        {
+            Vector3 sample(x, target.y, z);
+            Vector3 walkable = mWalkerBoundary->FindNearestWalkablePosition(sample);
+            Vector3 delta = walkable - sample;
+            delta.y = 0.0f;
+            if(delta.GetLengthSq() > 1.0f)
+            {
+                continue;
+            }
+
+            walkable.y = scene->GetFloorY(walkable);
+            Vector3 head = walkable + Vector3::UnitY * mCharConfig->walkerHeight;
+            Vector3 facing;
+            if(!IsWalkToSeeTargetInView(head, facing))
+            {
+                continue;
+            }
+
+            Vector3 toTarget = walkable - target;
+            toTarget.y = 0.0f;
+            float distSq = toTarget.GetLengthSq();
+            if(distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                outDest = walkable;
+                found = true;
+            }
+        }
+    }
+    return found;
 }
 
 int Walker::FindEarliestPathNodeInsideActiveTriggerRegion(Vector3& outEnterTriggerRegionPos)

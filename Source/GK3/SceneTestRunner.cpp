@@ -68,17 +68,19 @@ namespace
     Vector3 sWalkDestPosition;
     int sWalkFrames = 0;
     bool sSkipIssued = false;
+    bool sLookSkipPass = false;
     Vector3 sPositionBeforeSkip;
+    Vector3 sCompletedLookPosition;
 
     const uint32_t kLoadTimeoutMs = 60000;
     const uint32_t kActionTimeoutMs = 90000;
     const float kMaxFrameMove = 40.0f;
     const int kWalkFramesBeforeSkip = 20;
     const float kOriginRadius = 30.0f;
-    const float kDoorRadius = 40.0f;
+    const float kLookMatchRadius = 20.0f;
 
-    // The church office-door look ends here when the walk is skipped.
-    const Vector3 kDoorSkipPosition(-229.21f, 0.0f, 354.92f);
+    // The old walk-to-see path ended here, behind the church chair.
+    const Vector3 kChairTrapPosition(-229.2f, 0.0f, 354.9f);
 
     // Camera over the lobby desk, facing Jean, matching the issue 72 repro.
     const Vector3 kJeanCamera(400.0f, 50.0f, 255.0f);
@@ -175,6 +177,7 @@ namespace
         sHaveLastEgoPosition = false;
         sWalkFrames = 0;
         sSkipIssued = false;
+        sLookSkipPass = false;
     }
 
     bool TimedOut(uint32_t timeoutMs)
@@ -273,6 +276,7 @@ namespace
         sHaveLastEgoPosition = false;
         sWalkFrames = 0;
         sSkipIssued = false;
+        sLookSkipPass = false;
     }
 }
 
@@ -348,7 +352,8 @@ void SceneTestRunner::Update()
         {
             if(sTest == TestId::ChurchLookSkip)
             {
-                Log("SCENE TEST: church office door look, then ESC, at CHU 110A");
+                Log(sLookSkipPass ? "SCENE TEST: church office door look, then ESC, at CHU 110A"
+                                  : "SCENE TEST: church office door look at CHU 110A");
             }
             gGameProgress.SetTimeblock(Timeblock("110A"));
             gLocationManager.SetLocation("CHU");
@@ -505,6 +510,7 @@ void SceneTestRunner::Update()
             scene->ExecuteAction(look);
             sWalkFrames = 0;
             sSkipIssued = false;
+            sActionStarted = false;
             sPhase = Phase::WatchAction;
             sPhaseStartMs = SDL_GetTicks();
             Log("SCENE TEST: looking at OFFICE_DOOR");
@@ -685,6 +691,38 @@ void SceneTestRunner::Update()
             return;
         }
 
+        if(!sLookSkipPass)
+        {
+            if(gActionManager.IsActionPlaying() || ego->GetWalker()->IsWalking())
+            {
+                sActionStarted = true;
+            }
+            if(!sActionStarted || gActionManager.IsActionPlaying() || ego->GetWalker()->IsWalking())
+            {
+                if(TimedOut(kActionTimeoutMs))
+                {
+                    Fail("Gabe never finished looking at the office door");
+                }
+                return;
+            }
+            if(FlatDistance(position, Vector3::Zero) < kOriginRadius ||
+               FlatDistance(position, kChairTrapPosition) < kLookMatchRadius)
+            {
+                Logf("SCENE TEST: Gabe ended at (%.1f, %.1f, %.1f)", position.x, position.y, position.z);
+                Fail("Gabe finished the office door look behind the chair");
+                return;
+            }
+
+            sCompletedLookPosition = position;
+            sLookSkipPass = true;
+            sPhase = Phase::LoadScene;
+            sPhaseStartMs = SDL_GetTicks();
+            sSetupApplied = false;
+            sActionStarted = false;
+            Logf("SCENE TEST: completed look at (%.1f, %.1f, %.1f)", position.x, position.y, position.z);
+            return;
+        }
+
         if(!sSkipIssued)
         {
             if(TimedOut(kActionTimeoutMs))
@@ -704,8 +742,6 @@ void SceneTestRunner::Update()
             }
 
             sPositionBeforeSkip = position;
-            Logf("SCENE TEST: skipping the look walk at (%.1f, %.1f, %.1f)",
-                 sPositionBeforeSkip.x, sPositionBeforeSkip.y, sPositionBeforeSkip.z);
             scene->SkipCurrentAction();
             sSkipIssued = true;
             sPhaseStartMs = SDL_GetTicks();
@@ -726,14 +762,22 @@ void SceneTestRunner::Update()
             Fail("skipping the office door look did not move Gabe");
             return;
         }
-        if(FlatDistance(position, kDoorSkipPosition) > kDoorRadius)
+        if(FlatDistance(position, kChairTrapPosition) < kLookMatchRadius)
         {
             Logf("SCENE TEST: Gabe ended at (%.1f, %.1f, %.1f)", position.x, position.y, position.z);
-            Fail("Gabe did not end at the office door after the look skip");
+            Fail("skipping the office door look left Gabe behind the chair");
+            return;
+        }
+        if(FlatDistance(position, sCompletedLookPosition) > kLookMatchRadius)
+        {
+            Logf("SCENE TEST: skip ended at (%.1f, %.1f, %.1f), look ended at (%.1f, %.1f, %.1f)",
+                 position.x, position.y, position.z,
+                 sCompletedLookPosition.x, sCompletedLookPosition.y, sCompletedLookPosition.z);
+            Fail("skipping the office door look did not land where the look finished");
             return;
         }
 
-        PassCurrent("church office door look skip, Gabe stayed at the door");
+        PassCurrent("church office door look skip, Gabe stayed where the look finished");
         return;
     }
 
