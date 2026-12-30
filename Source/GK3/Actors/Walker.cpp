@@ -1016,7 +1016,7 @@ int Walker::FindPathNodeWhereWalkToSeeIsInView(Vector3& outInViewPos, Vector3& o
     // Iterate from the start of the path to the end, trying to find a node where the walk-to-see target is in view.
     int pathNodeIndex = -1;
     Vector3 facingDir;
-    Vector3 seenPos;
+    Vector3 seenPos = mPath.front();
     for(int i = mPath.size() - 1; i > 0 && pathNodeIndex == -1; --i)
     {
         // Make sure path node is at floor height.
@@ -1048,8 +1048,10 @@ int Walker::FindPathNodeWhereWalkToSeeIsInView(Vector3& outInViewPos, Vector3& o
 
     // If we crawled the entire path and never saw the target, we need a fallback.
     // Just act like we will see it at the last node on the path in this case.
+    // b0f71724 rewrote this search and left seenPos unset here, so ESC skip warped the actor to (0, 0, 0).
     if(pathNodeIndex == -1)
     {
+        seenPos = mPath.front();
         facingDir = mWalkToSeeTarget->GetAABB().GetCenter() - mPath.front();
         pathNodeIndex = 0;
     }
