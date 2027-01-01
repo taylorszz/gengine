@@ -18,6 +18,7 @@
 class Animation;
 struct AnimationState;
 class Audio;
+class Texture;
 class VertexAnimation;
 
 // Base struct for all anim nodes.
@@ -194,6 +195,11 @@ struct FaceTexAnimNode : public AnimNode
     std::string textureName;
     FaceElement faceElement = FaceElement::Mouth;
 
+    // Resolved on first play. Slash pairs are composited into an owned texture.
+    Texture* texture = nullptr;
+    bool ownsTexture = false;
+
+    ~FaceTexAnimNode() override;
     void Play(AnimationState* animState) override;
     void Sample(int frame) override;
 };

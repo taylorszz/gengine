@@ -168,9 +168,22 @@ shpvoid StopAllSounds()
 }
 RegFunc0(StopAllSounds, void, IMMEDIATE, REL_FUNC);
 
+namespace
+{
+    std::string ResolveSoundtrackName(const std::string& soundtrackName)
+    {
+        if(StringUtil::EqualsIgnoreCase(soundtrackName, "MontUpstaris") ||
+           StringUtil::EqualsIgnoreCase(soundtrackName, "MontUpstaris.STK"))
+        {
+            return "MontUpstairs";
+        }
+        return soundtrackName;
+    }
+}
+
 shpvoid PlaySoundTrack(const std::string& soundtrackName)
 {
-    Soundtrack* soundtrack = gAssetManager.LoadAsset<Soundtrack>(soundtrackName, AssetScope::Scene);
+    Soundtrack* soundtrack = gAssetManager.LoadAsset<Soundtrack>(ResolveSoundtrackName(soundtrackName), AssetScope::Scene);
     if(soundtrack != nullptr)
     {
         gSceneManager.GetScene()->GetSoundtrackPlayer()->Play(soundtrack);
@@ -183,7 +196,7 @@ shpvoid StopSoundTrack(const std::string& soundtrackName)
 {
     // Soundtrack must already be loaded to be playing. So, just load and pass in pointer.
     // If it is null, Stop handles that for us.
-    gSceneManager.GetScene()->GetSoundtrackPlayer()->Stop(gAssetManager.LoadAsset<Soundtrack>(soundtrackName, AssetScope::Scene));
+    gSceneManager.GetScene()->GetSoundtrackPlayer()->Stop(gAssetManager.LoadAsset<Soundtrack>(ResolveSoundtrackName(soundtrackName), AssetScope::Scene));
     return 0;
 }
 RegFunc1(StopSoundTrack, void, string, IMMEDIATE, REL_FUNC);

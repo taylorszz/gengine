@@ -20,6 +20,20 @@
 #include "VertexAnimation.h"
 #include "VertexAnimator.h"
 
+namespace
+{
+    std::string ResolveSoundtrackName(const std::string& soundtrackName)
+    {
+        // One YAK ships MontUpstaris; the barn contains MONTUPSTAIRS.STK.
+        if(StringUtil::EqualsIgnoreCase(soundtrackName, "MontUpstaris") ||
+           StringUtil::EqualsIgnoreCase(soundtrackName, "MontUpstaris.STK"))
+        {
+            return "MontUpstairs";
+        }
+        return soundtrackName;
+    }
+}
+
 void VertexAnimNode::Play(AnimationState* animState)
 {
     // Make sure anim state and anim are valid - we need those.
@@ -354,7 +368,7 @@ void PlaySoundtrackAnimNode::Play(AnimationState* animState)
     SoundtrackPlayer* soundtrackPlayer = scene->GetSoundtrackPlayer();
     if(soundtrackPlayer == nullptr) { return; }
 
-    Soundtrack* soundtrack = gAssetManager.LoadAsset<Soundtrack>(soundtrackName, AssetScope::Scene);
+    Soundtrack* soundtrack = gAssetManager.LoadAsset<Soundtrack>(ResolveSoundtrackName(soundtrackName), AssetScope::Scene);
     if(soundtrack == nullptr) { return; }
     soundtrackPlayer->Play(soundtrack, nonLooping);
 }
@@ -377,7 +391,7 @@ void StopSoundtrackAnimNode::Play(AnimationState* animState)
         // Since this is an animation command to stop a specific soundtrack, let's set the "force" flag to true.
         // Assuming that if you make a specific command like that, you really mean it!
         // This fixes a few instances where anim tells soundtrack to stop, but soundtrack is set to "play to end".
-        soundtrackPlayer->Stop(soundtrackName, true);
+        soundtrackPlayer->Stop(ResolveSoundtrackName(soundtrackName), true);
     }
 }
 
@@ -398,14 +412,76 @@ void CameraAnimNode::Sample(int frame)
     Play(nullptr);
 }
 
+FaceTexAnimNode::~FaceTexAnimNode()
+{
+    if(ownsTexture)
+    {
+        delete texture;
+        texture = nullptr;
+    }
+}
+
 void FaceTexAnimNode::Play(AnimationState* animState)
 {
     // Get actor using the specified noun.
     GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorNoun);
     if(actor != nullptr)
     {
-        // In this case, the texture name is what it is.
-        Texture* texture = gAssetManager.LoadAsset<Texture>(textureName, animState->params.animation->GetScope());
+        if(texture == nullptr)
+        {
+            AssetScope scope = AssetScope::Scene;
+            if(animState != nullptr && animState->params.animation != nullptr)
+            {
+                scope = animState->params.animation->GetScope();
+            }
+
+            // A slash means "tex/alpha_tex". Composite those into one face texture.
+            std::string colorName = textureName;
+            std::string alphaName;
+            std::size_t slashIndex = textureName.find('/');
+            if(slashIndex != std::string::npos)
+            {
+                colorName = textureName.substr(0, slashIndex);
+                alphaName = textureName.substr(slashIndex + 1);
+                StringUtil::Trim(colorName);
+                StringUtil::Trim(alphaName);
+            }
+
+            Texture* colorTexture = gAssetManager.LoadAsset<Texture>(colorName, scope);
+            if(colorTexture != nullptr)
+            {
+                Texture* alphaTexture = nullptr;
+                if(!alphaName.empty())
+                {
+                    alphaTexture = gAssetManager.LoadAsset<Texture>(alphaName, scope);
+                }
+
+                if(alphaTexture != nullptr)
+                {
+                    texture = colorTexture->Duplicate();
+                    texture->ApplyAlphaChannel(*alphaTexture);
+
+                    // The slash alpha mask punches out the eyeball, but unused eyelid pixels
+                    // stay magenta and fully opaque in that mask. Keep magenta transparent.
+                    uint32_t pixelCount = texture->GetWidth() * texture->GetHeight();
+                    for(uint32_t i = 0; i < pixelCount; ++i)
+                    {
+                        Color32 color = texture->GetPixelColor(i);
+                        if(color.r == 255 && color.g == 0 && color.b == 255)
+                        {
+                            color.a = 0;
+                            texture->SetPixelColor(i, color);
+                        }
+                    }
+                    ownsTexture = true;
+                }
+                else
+                {
+                    texture = colorTexture;
+                }
+            }
+        }
+
         if(texture != nullptr)
         {
             actor->GetFaceController()->Set(faceElement, texture);

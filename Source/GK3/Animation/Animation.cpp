@@ -11,6 +11,62 @@
 #include "StringUtil.h"
 #include "VertexAnimation.h"
 
+namespace
+{
+    FaceElement ParseFaceElement(const std::string& facePart)
+    {
+        // A value indicating what part of the face is changed. Always H, E, M.
+        // M = mouth
+        // E = eye
+        // H = head/forehead
+        FaceElement faceElement = FaceElement::Mouth;
+        if(facePart.empty())
+        {
+            return faceElement;
+        }
+
+        switch(std::tolower(static_cast<unsigned char>(facePart[0])))
+        {
+        case 'm':
+            faceElement = FaceElement::Mouth;
+            break;
+        case 'e':
+            faceElement = FaceElement::Eyelids;
+            break;
+        case 'h':
+            faceElement = FaceElement::Forehead;
+            break;
+        case 'l':
+            faceElement = FaceElement::LeftEye;
+            break;
+        case 'r':
+            faceElement = FaceElement::RightEye;
+            break;
+        }
+        return faceElement;
+    }
+
+    bool IsFaceElementToken(const std::string& token)
+    {
+        if(token.size() != 1)
+        {
+            return false;
+        }
+
+        switch(std::tolower(static_cast<unsigned char>(token[0])))
+        {
+        case 'm':
+        case 'e':
+        case 'h':
+        case 'l':
+        case 'r':
+            return true;
+        default:
+            return false;
+        }
+    }
+}
+
 TYPEINFO_INIT(Animation, Asset, GENERATE_TYPE_ID)
 {
     TYPEINFO_VAR(Animation, VariableType::Int, mFrameCount);
@@ -546,7 +602,9 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
                 else if(StringUtil::EqualsIgnoreCase(keyword, "FACETEX"))
                 {
                     // [FRAME] FACETEX [NOUN] [TEXTURE] [FACE_ELEMENT]
-                    if(line.entries.size() >= 5)
+                    // Some shipped files omit the comma before the face element,
+                    // and a few omit the face element entirely.
+                    if(line.entries.size() >= 4)
                     {
                         // Read the actor name.
                         std::string actorNoun = line.entries[2].key;
@@ -555,31 +613,20 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
                         // This sometimes has a forward slash in it, which
                         // indicates "tex"/"alpha_tex".
                         std::string textureName = line.entries[3].key;
-
-                        // A value indicating what part of the face is changed. Always H, E, M.
-                        // M = mouth
-                        // E = eye
-                        // H = head/forehead
-                        std::string facePart = line.entries[4].key;
-                        StringUtil::ToLower(facePart);
-                        FaceElement faceElement = FaceElement::Mouth;
-                        switch(facePart[0])
+                        std::string facePart = "M";
+                        if(line.entries.size() >= 5)
                         {
-                        case 'm':
-                            faceElement = FaceElement::Mouth;
-                            break;
-                        case 'e':
-                            faceElement = FaceElement::Eyelids;
-                            break;
-                        case 'h':
-                            faceElement = FaceElement::Forehead;
-                            break;
-                        case 'l':
-                            faceElement = FaceElement::LeftEye;
-                            break;
-                        case 'r':
-                            faceElement = FaceElement::RightEye;
-                            break;
+                            facePart = line.entries[4].key;
+                        }
+                        else
+                        {
+                            // Example: "GA3_SMILE_01 M" landed in one field because the comma is missing.
+                            std::vector<std::string> tokens = StringUtil::Split(textureName, ' ', true);
+                            if(tokens.size() >= 2 && IsFaceElementToken(tokens.back()))
+                            {
+                                facePart = tokens.back();
+                                textureName = tokens.front();
+                            }
                         }
 
                         // Create and add node.
@@ -587,7 +634,7 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
                         node->frameNumber = frameNumber;
                         node->actorNoun = actorNoun;
                         node->textureName = textureName;
-                        node->faceElement = faceElement;
+                        node->faceElement = ParseFaceElement(facePart);
                         mFrames[frameNumber].push_back(node);
                     }
                 }

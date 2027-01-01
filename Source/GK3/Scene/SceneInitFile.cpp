@@ -883,7 +883,18 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
 
         for(auto& line : section.lines)
         {
-            NVC* nvc = gAssetManager.LoadAsset<NVC>(line.entries[0].key, GetScope());
+            std::string nvcName = line.entries[0].key;
+            NVC* nvc = gAssetManager.LoadAsset<NVC>(nvcName, GetScope());
+            if(nvc == nullptr)
+            {
+                // ARM303P.SIF asks for arm_202p.nvc, but the barn ships ARM202P.NVC.
+                std::string fallbackName = nvcName;
+                StringUtil::RemoveAll(fallbackName, '_');
+                if(!StringUtil::EqualsIgnoreCase(fallbackName, nvcName))
+                {
+                    nvc = gAssetManager.LoadAsset<NVC>(fallbackName, GetScope());
+                }
+            }
             if(nvc != nullptr)
             {
                 actionBlock.items.push_back(nvc);

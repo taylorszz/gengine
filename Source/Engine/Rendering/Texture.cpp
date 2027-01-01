@@ -375,8 +375,18 @@ uint8_t Texture::GetPixelPaletteIndex(uint32_t x, uint32_t y) const
             // If source alpha is zero, use 100% dest color - this value will be 0.
             // If source alpha is 255, use 100% source color - this value will be 1.
             // If source alpha is between, use X% dest/source color - this value is 0-1.
+            // Magenta remains the GK3 color key even after an alpha channel is applied.
+            // Wink overlays keep a magenta slit across the closed eye, and that slit stays
+            // opaque in the slash alpha mask.
             float alphaPercent = 1.0f;
-            if(source.mBytesPerPixel >= 4)
+            bool magentaKey = source.mPixels[sourcePixelByteIndex] == 255 &&
+                              source.mPixels[sourcePixelByteIndex + 1] == 0 &&
+                              source.mPixels[sourcePixelByteIndex + 2] == 255;
+            if(magentaKey)
+            {
+                alphaPercent = 0.0f;
+            }
+            else if(source.mBytesPerPixel >= 4)
             {
                 alphaPercent = static_cast<float>(source.mPixels[sourcePixelByteIndex + 3]) / 255.0f;
             }
