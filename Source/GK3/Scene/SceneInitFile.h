@@ -268,6 +268,11 @@ public:
 
     const std::vector<ConditionalBlock<NVC*>>& GetActionBlocks() const { return mActions; }
 
+    // Parse a single SIF-style spec line used by AddPosition/AddActor/AddModel.
+    static bool ParsePositionSpec(const std::string& spec, ScenePosition& outPosition);
+    static bool ParseActorSpec(const std::string& spec, AssetScope scope, SceneActor& outActor);
+    static bool ParseModelSpec(const std::string& spec, AssetScope scope, SceneModel& outModel);
+
 private:
     // GENERAL
     std::vector<GeneralBlock> mGeneralBlocks;

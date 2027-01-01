@@ -252,6 +252,13 @@ void FaceController::EyeJitter()
     UpdateFaceTexture();
 }
 
+void FaceController::SetEyeLookOffset(const Vector2& offset)
+{
+    if(mEyeLookOffset == offset) { return; }
+    mEyeLookOffset = offset;
+    UpdateFaceTexture();
+}
+
 void FaceController::DoExpression(const std::string& expression)
 {
     // Expressions are named as combination of identifier and expression string.
@@ -411,6 +418,7 @@ void FaceController::UpdateEyeOnFaceTexture(Texture* eyeTexture, Texture* downsa
     // Eye jitter is an additional offset, which gets recalculated every few seconds. Add that as well.
     // (It may be that the most correct would be to also subtract this, but it's already randomized, so it doesn't really matter...)
     downsampleOffset += mEyeJitterOffset;
+    downsampleOffset += mEyeLookOffset;
 
     // Downsample the eye to the smaller texture.
     DownsampleEyeTexture(eyeTexture, downsampledTexture, downsampleOffset);

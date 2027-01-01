@@ -325,6 +325,14 @@ void CharacterManager::Init()
                     {
                         config.headMeshIndex = static_cast<int8_t>(entry.GetValueAsInt());
                     }
+                    else if(StringUtil::EqualsIgnoreCase(entry.key, "HeadFOV"))
+                    {
+                        config.headFov = entry.GetValueAsVector4();
+                    }
+                    else if(StringUtil::EqualsIgnoreCase(entry.key, "HeadComfortableFOV"))
+                    {
+                        config.headComfortableFov = entry.GetValueAsVector4();
+                    }
                     else if(StringUtil::StartsWithIgnoreCase(entry.key, "Clothes"))
                     {
                         // Get portion of key after "Clothes" - this indicates WHEN this clothing anim applies (e.g. day 1 10am).

@@ -220,6 +220,16 @@ struct LocationGasNode : public GasNode
     float Execute(GasPlayer* player) override;
 };
 
+// A node that makes the actor look at another noun.
+struct LookAtGasNode : public GasNode
+{
+    std::string noun;
+    std::string componentsSpec = "EH";
+    float durationSec = 1.0f;
+
+    float Execute(GasPlayer* player) override;
+};
+
 //TODO: SetMood (only used once, not mission critical)
 
 //TODO: ClearMood (never used in game)

@@ -17,6 +17,7 @@ struct CharacterConfig;
 class FaceController;
 class GAS;
 class GasPlayer;
+class LookController;
 class Model;
 class PersistState;
 struct SceneActor;
@@ -76,6 +77,7 @@ public:
 
     // Face/Head
     FaceController* GetFaceController() const { return mFaceController; }
+    LookController* GetLookController() const { return mLookController; }
     Vector3 GetHeadPosition() const;
 
     void SetPosition(const Vector3& position);
@@ -125,6 +127,7 @@ private:
 
     // The actor's face control.
     FaceController* mFaceController = nullptr;
+    LookController* mLookController = nullptr;
 
     // The fidget the actor is currently playing.
     FidgetType mActiveFidget = FidgetType::Unset;

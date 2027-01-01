@@ -891,3 +891,184 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
         }
     }
 }
+
+namespace
+{
+    bool ReadSpecSection(const std::string& sectionName, const std::string& spec, IniSection& outSection)
+    {
+        if(spec.empty()) { return false; }
+
+        std::string text = "[" + sectionName + "]\n" + spec + "\n";
+        IniReader reader(reinterpret_cast<const uint8_t*>(text.c_str()), static_cast<uint32_t>(text.size()));
+        reader.SetMultipleKeyValuePairsPerLine(true);
+        reader.ReadAll();
+
+        std::vector<IniSection> sections = reader.GetSections(sectionName);
+        if(sections.empty() || sections.front().lines.empty())
+        {
+            return false;
+        }
+
+        outSection = sections.front();
+        return true;
+    }
+}
+
+/*static*/ bool SceneInitFile::ParsePositionSpec(const std::string& spec, ScenePosition& outPosition)
+{
+    IniSection section;
+    if(!ReadSpecSection("POSITIONS", spec, section))
+    {
+        return false;
+    }
+
+    const IniLine& line = section.lines.front();
+    if(line.entries.empty()) { return false; }
+
+    outPosition = ScenePosition();
+    outPosition.label = line.entries.front().key;
+    for(size_t i = 1; i < line.entries.size(); ++i)
+    {
+        const IniKeyValue& keyValue = line.entries[i];
+        if(StringUtil::EqualsIgnoreCase(keyValue.key, "pos"))
+        {
+            outPosition.position = keyValue.GetValueAsVector3();
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "heading"))
+        {
+            outPosition.heading = Heading::FromDegrees(keyValue.GetValueAsFloat());
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "camera"))
+        {
+            outPosition.cameraName = keyValue.value;
+        }
+    }
+    return !outPosition.label.empty();
+}
+
+/*static*/ bool SceneInitFile::ParseActorSpec(const std::string& spec, AssetScope scope, SceneActor& outActor)
+{
+    IniSection section;
+    if(!ReadSpecSection("ACTORS", spec, section))
+    {
+        return false;
+    }
+
+    outActor = SceneActor();
+    for(const IniKeyValue& keyValue : section.lines.front().entries)
+    {
+        if(StringUtil::EqualsIgnoreCase(keyValue.key, "model"))
+        {
+            outActor.model = gAssetManager.LoadAsset<Model>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "noun"))
+        {
+            outActor.noun = keyValue.value;
+            StringUtil::ToUpper(outActor.noun);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "pos"))
+        {
+            outActor.positionName = keyValue.value;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "idle"))
+        {
+            outActor.idleGas = gAssetManager.LoadAsset<GAS>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "talk"))
+        {
+            outActor.talkGas = gAssetManager.LoadAsset<GAS>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "listen"))
+        {
+            outActor.listenGas = gAssetManager.LoadAsset<GAS>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "initAnim"))
+        {
+            outActor.initAnim = gAssetManager.LoadAsset<Animation>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "hidden"))
+        {
+            outActor.hidden = true;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "ego"))
+        {
+            outActor.ego = true;
+        }
+    }
+    return outActor.model != nullptr;
+}
+
+/*static*/ bool SceneInitFile::ParseModelSpec(const std::string& spec, AssetScope scope, SceneModel& outModel)
+{
+    IniSection section;
+    if(!ReadSpecSection("MODELS", spec, section))
+    {
+        return false;
+    }
+
+    outModel = SceneModel();
+    for(const IniKeyValue& keyValue : section.lines.front().entries)
+    {
+        if(StringUtil::EqualsIgnoreCase(keyValue.key, "model"))
+        {
+            outModel.name = keyValue.value;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "noun"))
+        {
+            outModel.noun = keyValue.value;
+            StringUtil::ToUpper(outModel.noun);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "type"))
+        {
+            if(StringUtil::EqualsIgnoreCase(keyValue.value, "scene"))
+            {
+                outModel.type = SceneModel::Type::Scene;
+            }
+            else if(StringUtil::EqualsIgnoreCase(keyValue.value, "prop"))
+            {
+                outModel.type = SceneModel::Type::Prop;
+            }
+            else if(StringUtil::EqualsIgnoreCase(keyValue.value, "hittest"))
+            {
+                outModel.type = SceneModel::Type::HitTest;
+            }
+            else if(StringUtil::EqualsIgnoreCase(keyValue.value, "gasprop"))
+            {
+                outModel.type = SceneModel::Type::GasProp;
+            }
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "verb"))
+        {
+            outModel.verb = keyValue.value;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "initanim"))
+        {
+            outModel.initAnim = gAssetManager.LoadAsset<Animation>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "hidden"))
+        {
+            outModel.hidden = true;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "gas"))
+        {
+            outModel.gas = gAssetManager.LoadAsset<GAS>(keyValue.value, scope);
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "fullColor"))
+        {
+            Vector3 colorVec = keyValue.GetValueAsVector3();
+            outModel.fixedLightingColor = Color32(static_cast<int>(colorVec.x), static_cast<int>(colorVec.y), static_cast<int>(colorVec.z));
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "fullLighting"))
+        {
+            outModel.fixedLightingColor = Color32::White;
+        }
+    }
+
+    if(!outModel.name.empty() &&
+       (outModel.type == SceneModel::Type::Prop || outModel.type == SceneModel::Type::GasProp))
+    {
+        outModel.model = gAssetManager.LoadAsset<Model>(outModel.name, scope);
+        return outModel.model != nullptr;
+    }
+    return !outModel.name.empty();
+}

@@ -5,6 +5,7 @@
 // the path it should take, and any debug/rendering helpers.
 //
 #pragma once
+#include <string>
 #include <vector>
 #include <unordered_set>
 
@@ -22,8 +23,9 @@ public:
     bool FindPath(const Vector3& fromWorldPos, const Vector3& toWorldPos, std::vector<Vector3>& outPath);
     Vector3 FindNearestWalkablePosition(const Vector3& worldPos) const;
 
-    void SetTexture(Texture* texture) { mTexture = texture; }
+    void SetTexture(Texture* texture);
     Texture* GetTexture() const { return mTexture; }
+    const std::string& GetTextureName() const { return mTextureName; }
 
     void SetSize(const Vector2& size) { mSize = size; }
     Vector2 GetSize() const { return mSize; }
@@ -48,6 +50,7 @@ private:
     // Each pixel correlates to a spot in the scene.
     // The pixel color indicates whether a spot is walkable and how walkable.
     Texture* mTexture = nullptr;
+    std::string mTextureName;
 
     // Size specifies scale of the walker bounds relative to the 3D scene.
     Vector2 mSize;

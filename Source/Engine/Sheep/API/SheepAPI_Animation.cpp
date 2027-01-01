@@ -4,7 +4,9 @@
 #include "Animator.h"
 #include "AssetManager.h"
 #include "Localizer.h"
+#include "MorphPlayer.h"
 #include "ReportManager.h"
+#include "Scene.h"
 #include "SceneManager.h"
 
 using namespace std;
@@ -95,18 +97,34 @@ shpvoid StartMom(const std::string& momAnimationName)
 }
 RegFunc1(StartMom, void, string, WAITABLE, REL_FUNC);
 
-/*
-shpvoid StartMorphAnimation(std::string animationName, int animStartFrame, int morphFrames)
+shpvoid StartMorphAnimation(const std::string& animationName, int animStartFrame, int morphFrames)
 {
+    Animation* animation = gAssetManager.LoadAsset<Animation>(animationName, AssetScope::Scene);
+    if(animation == nullptr)
+    {
+        gReportManager.Log("Error", "gk3 animation '" + animationName + ".anm' not found.");
+        return 0;
+    }
+
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr || scene->GetMorphPlayer() == nullptr)
+    {
+        return 0;
+    }
+
+    scene->GetMorphPlayer()->Start(animation, animStartFrame, morphFrames, AddWait());
     return 0;
 }
 RegFunc3(StartMorphAnimation, void, string, int, int, WAITABLE, REL_FUNC);
 
-shpvoid StopMorphAnimation(std::string animationName)
+shpvoid StopMorphAnimation(const std::string& animationName)
 {
+    Animation* animation = gAssetManager.LoadAsset<Animation>(animationName, AssetScope::Scene);
+    Scene* scene = gSceneManager.GetScene();
+    if(animation != nullptr && scene != nullptr && scene->GetMorphPlayer() != nullptr)
+    {
+        scene->GetMorphPlayer()->Stop(animation);
+    }
     return 0;
 }
 RegFunc1(StopMorphAnimation, void, string, IMMEDIATE, REL_FUNC);
-
-//StopAllMorphAnimations
-*/

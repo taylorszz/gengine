@@ -11,6 +11,7 @@
 #include "GAS.h"
 #include "GasPlayer.h"
 #include "GKProp.h"
+#include "LookController.h"
 #include "MeshRenderer.h"
 #include "Model.h"
 #include "PersistState.h"
@@ -66,6 +67,8 @@ GKActor::GKActor(const SceneActor* actorDef) :
     // Add a face controller to this actor.
     mFaceController = AddComponent<FaceController>();
     mFaceController->SetCharacterConfig(config);
+
+    mLookController = AddComponent<LookController>();
 
     // Add a walker to this actor.
     mWalker = AddComponent<Walker>();

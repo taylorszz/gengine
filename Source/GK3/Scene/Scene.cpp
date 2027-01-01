@@ -26,6 +26,7 @@
 #include "LocationManager.h"
 #include "MeshRenderer.h"
 #include "Model.h"
+#include "MorphPlayer.h"
 #include "PersistState.h"
 #include "Profiler.h"
 #include "RaycastTool.h"
@@ -37,6 +38,7 @@
 #include "SoundtrackPlayer.h"
 #include "StatusOverlay.h"
 #include "StringUtil.h"
+#include "Texture.h"
 #include "Walker.h"
 #include "WalkerBoundary.h"
 
@@ -89,6 +91,7 @@ Scene::Scene(const std::string& name) :
     // Create animation player.
     Actor* animationActor = new Actor("Animator");
     mAnimator = animationActor->AddComponent<Animator>();
+    mMorphPlayer = animationActor->AddComponent<MorphPlayer>();
 
     // Scene layer is now active!
     gLayerManager.PushLayer(&mLayer);
@@ -847,6 +850,78 @@ GKActor* Scene::GetActorByNoun(const std::string& noun) const
     return nullptr;
 }
 
+bool Scene::AddPosition(const std::string& positionSpec)
+{
+    if(mSceneData == nullptr) { return false; }
+    return mSceneData->AddRuntimePosition(positionSpec) != nullptr;
+}
+
+bool Scene::AddActor(const std::string& actorSpec)
+{
+    if(mSceneData == nullptr) { return false; }
+
+    const SceneActor* actorDef = mSceneData->AddRuntimeActor(actorSpec);
+    if(actorDef == nullptr || actorDef->model == nullptr) { return false; }
+
+    if(GetSceneObjectByModelName(actorDef->model->GetNameNoExtension()) != nullptr)
+    {
+        return true;
+    }
+
+    GKActor* actor = CreateSceneActor(actorDef);
+    actor->Init(*mSceneData);
+    ApplyAmbientLightColorToActors();
+    return true;
+}
+
+bool Scene::AddModel(const std::string& modelSpec)
+{
+    if(mSceneData == nullptr) { return false; }
+
+    const SceneModel* modelDef = mSceneData->AddRuntimeModel(modelSpec);
+    if(modelDef == nullptr) { return false; }
+
+    if(GetSceneObjectByModelName(modelDef->name) != nullptr)
+    {
+        return true;
+    }
+
+    GKObject* object = CreateSceneModel(modelDef);
+    if(object == nullptr) { return false; }
+
+    if(modelDef->type == SceneModel::Type::Prop || modelDef->type == SceneModel::Type::GasProp)
+    {
+        static_cast<GKProp*>(object)->Init(*mSceneData);
+        if(modelDef->initAnim != nullptr)
+        {
+            mAnimator->Sample(modelDef->initAnim, 0, modelDef->name);
+        }
+    }
+    return true;
+}
+
+bool Scene::SetWalkerBoundaryMap(const std::string& boundaryMapName, float worldX, float worldY, float offsetX, float offsetY)
+{
+    if(mSceneData == nullptr) { return false; }
+
+    WalkerBoundary* walkerBoundary = mSceneData->GetWalkerBoundary();
+    if(walkerBoundary == nullptr)
+    {
+        return false;
+    }
+
+    Texture* texture = gAssetManager.LoadAsset<Texture>(boundaryMapName, AssetScope::Scene);
+    if(texture == nullptr)
+    {
+        return false;
+    }
+
+    walkerBoundary->SetTexture(texture);
+    walkerBoundary->SetSize(Vector2(worldX, worldY));
+    walkerBoundary->SetOffset(Vector2(offsetX, offsetY));
+    return true;
+}
+
 const ScenePosition* Scene::GetPosition(const std::string& positionName) const
 {
     const ScenePosition* position = nullptr;
@@ -1162,6 +1237,23 @@ void Scene::OnPersist(PersistState& ps)
     if(ps.GetFormatVersionNumber() >= 5)
     {
         ps.Xfer(PERSIST_VAR(mDefaultDialogueCameraName));
+    }
+
+    // Runtime AddPosition/AddActor/AddModel specs were added in save version 6.
+    if(ps.GetFormatVersionNumber() >= 6)
+    {
+        mSceneData->OnPersistRuntimeObjects(ps);
+        if(ps.IsLoading())
+        {
+            for(const std::string& spec : mSceneData->GetRuntimeActorSpecs())
+            {
+                AddActor(spec);
+            }
+            for(const std::string& spec : mSceneData->GetRuntimeModelSpecs())
+            {
+                AddModel(spec);
+            }
+        }
     }
 
     // Need to save/load walker boundary to remember changes to walkable regions that may occur during a scene.

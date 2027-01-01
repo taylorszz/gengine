@@ -3,6 +3,7 @@
 #include <queue>
 
 #include "Actor.h"
+#include "AssetManager.h"
 #include "Debug.h"
 #include "GMath.h"
 #include "PersistState.h"
@@ -358,10 +359,32 @@ void WalkerBoundary::RemoveWalker(Walker * walker)
     }
 }
 
+void WalkerBoundary::SetTexture(Texture* texture)
+{
+    mTexture = texture;
+    mTextureName = texture != nullptr ? texture->GetNameNoExtension() : "";
+}
+
 void WalkerBoundary::OnPersist(PersistState& ps)
 {
     ps.Xfer(PERSIST_VAR(mUnwalkableRegions));
     ps.Xfer(PERSIST_VAR(mUnwalkableRects));
+
+    // Boundary map swaps were added in save version 6.
+    if(ps.GetFormatVersionNumber() >= 6)
+    {
+        ps.Xfer(PERSIST_VAR(mTextureName));
+        ps.Xfer(PERSIST_VAR(mSize));
+        ps.Xfer(PERSIST_VAR(mOffset));
+        if(ps.IsLoading() && !mTextureName.empty())
+        {
+            Texture* texture = gAssetManager.LoadAsset<Texture>(mTextureName, AssetScope::Scene);
+            if(texture != nullptr)
+            {
+                mTexture = texture;
+            }
+        }
+    }
 }
 
 bool WalkerBoundary::IsWorldPosWalkable(const Vector3& worldPos) const

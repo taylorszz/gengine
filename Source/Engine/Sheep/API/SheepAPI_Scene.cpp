@@ -76,6 +76,17 @@ shpvoid InitEgoPosition(const std::string& positionName)
 }
 RegFunc1(InitEgoPosition, void, string, IMMEDIATE, REL_FUNC);
 
+shpvoid AddPosition(const std::string& positionSpec)
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr || !scene->AddPosition(positionSpec))
+    {
+        ExecError();
+    }
+    return 0;
+}
+RegFunc1(AddPosition, void, string, IMMEDIATE, REL_FUNC);
+
 shpvoid SetActorPosition(const std::string& actorName, const std::string& positionName)
 {
     // Get needed data.
@@ -190,12 +201,45 @@ int GetPositionCount()
 RegFunc0(GetPositionCount, int, IMMEDIATE, DEV_FUNC);
 */
 
+shpvoid AddActor(const std::string& actorSpec)
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr || !scene->AddActor(actorSpec))
+    {
+        ExecError();
+    }
+    return 0;
+}
+RegFunc1(AddActor, void, string, IMMEDIATE, REL_FUNC);
+
 int DoesActorExist(const std::string& actorName)
 {
     GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
     return actor != nullptr ? 1 : 0;
 }
 RegFunc1(DoesActorExist, int, string, IMMEDIATE, REL_FUNC);
+
+shpvoid AddModel(const std::string& modelSpec)
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr || !scene->AddModel(modelSpec))
+    {
+        ExecError();
+    }
+    return 0;
+}
+RegFunc1(AddModel, void, string, IMMEDIATE, REL_FUNC);
+
+shpvoid SetBoundaryMap(const std::string& boundaryMapName, float worldX, float worldY, float offsetX, float offsetY)
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr || !scene->SetWalkerBoundaryMap(boundaryMapName, worldX, worldY, offsetX, offsetY))
+    {
+        ExecError();
+    }
+    return 0;
+}
+RegFunc5(SetBoundaryMap, void, string, float, float, float, float, IMMEDIATE, REL_FUNC);
 
 int DoesModelExist(const std::string& modelName)
 {

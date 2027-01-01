@@ -62,6 +62,7 @@ public:
 
     void SetEyeJitterEnabled(bool enabled);
     void EyeJitter();
+    void SetEyeLookOffset(const Vector2& offset);
 
     void DoExpression(const std::string& expression);
 
@@ -109,6 +110,7 @@ private:
     bool mEyeJitterEnabled = true;
     float mEyeJitterTimer = 0.0f;
     Vector2 mEyeJitterOffset;
+    Vector2 mEyeLookOffset;
 
     // A mood for the actor, if any. Default is "no mood" (aka "normal").
     // Actors can enter and exit moods. This requires "on" and "off" anims to exist.

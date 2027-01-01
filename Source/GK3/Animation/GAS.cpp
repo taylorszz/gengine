@@ -528,6 +528,26 @@ void GAS::Load(AssetData& data)
             node->location = tokenizer.GetNext();
             mNodes.push_back(node);
         }
+        else if(StringUtil::EqualsIgnoreCase(command, "LOOKAT"))
+        {
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing LOOKAT noun in GAS file %s!", mName.c_str());
+                continue;
+            }
+
+            LookAtGasNode* node = new LookAtGasNode();
+            node->noun = tokenizer.GetNext();
+            if(tokenizer.HasNext())
+            {
+                node->componentsSpec = tokenizer.GetNext();
+            }
+            if(tokenizer.HasNext())
+            {
+                node->durationSec = StringUtil::ToFloat(tokenizer.GetNext());
+            }
+            mNodes.push_back(node);
+        }
         else
         {
             LOG_WARNING("Unrecognized GAS command %s in GAS file %s!", line.c_str(), mName.c_str());

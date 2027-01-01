@@ -11,6 +11,7 @@
 #include "GK3UI.h"
 #include "GKActor.h"
 #include "Heading.h"
+#include "LookController.h"
 #include "MeshRenderer.h"
 #include "Renderer.h"
 #include "SceneManager.h"
@@ -454,7 +455,11 @@ void LipSyncAnimNode::Sample(int frame)
 
 void GlanceAnimNode::Play(AnimationState* animState)
 {
-    std::cout << actorNoun << " GLANCE AT " << position << std::endl;
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorNoun);
+    if(actor != nullptr && actor->GetLookController() != nullptr)
+    {
+        actor->GetLookController()->LookAtPoint(position, "EH", 1.0f);
+    }
 }
 
 void GlanceAnimNode::Sample(int frame)

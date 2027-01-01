@@ -21,7 +21,7 @@ struct SaveHeader
     char saveId[4] = { 'S', 'A', 'V', 'E' };
 
     // Save file version.
-    int32_t saveVersion = 5;
+    int32_t saveVersion = 6;
 
     // Size of this header (after this point); always 232.
     int32_t saveHeaderSize = 232;

@@ -29,6 +29,7 @@ class GameCamera;
 class GKActor;
 class GKObject;
 class GKProp;
+class MorphPlayer;
 class PersistState;
 class Ray;
 struct SceneModel;
@@ -91,6 +92,10 @@ public:
     GKActor* GetActorByNoun(const std::string& noun) const;
 
     const ScenePosition* GetPosition(const std::string& positionName) const;
+    bool AddPosition(const std::string& positionSpec);
+    bool AddActor(const std::string& actorSpec);
+    bool AddModel(const std::string& modelSpec);
+    bool SetWalkerBoundaryMap(const std::string& boundaryMapName, float worldX, float worldY, float offsetX, float offsetY);
     float GetFloorY(const Vector3& position) const;
     bool GetFloorInfo(const Vector3& position, float& outHeight, Texture*& outTexture);
 
@@ -117,6 +122,7 @@ public:
 
     SceneData* GetSceneData() const { return mSceneData; }
     Animator* GetAnimator() const { return mAnimator; }
+    MorphPlayer* GetMorphPlayer() const { return mMorphPlayer; }
     SoundtrackPlayer* GetSoundtrackPlayer() const { return mSoundtrackPlayer; }
     GameCamera* GetCamera() const { return mCamera; }
     StatusOverlay* GetStatusOverlay() const { return mStatusOverlay; }
@@ -145,6 +151,7 @@ private:
 
     // The animation player for the scene.
     Animator* mAnimator = nullptr;
+    MorphPlayer* mMorphPlayer = nullptr;
 
     // The soundtrack player for the scene.
     SoundtrackPlayer* mSoundtrackPlayer = nullptr;

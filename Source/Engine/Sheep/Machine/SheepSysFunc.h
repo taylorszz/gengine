@@ -193,3 +193,14 @@ std::function<void()> AddWait();
             AddSysFunc(#name, ret##_TYPE, { t1##_TYPE, t2##_TYPE, t3##_TYPE, t4##_TYPE, t5##_TYPE }, waitable, dev); \
         }                                                   			\
     } name##_instance
+
+#define RegFunc6(name, ret, t1, t2, t3, t4, t5, t6, waitable, dev)      \
+    Value name(const Value& x1, const Value& x2, const Value& x3, const Value& x4, const Value& x5, const Value& x6) { \
+        return name(x1.To<t1>(), x2.To<t2>(), x3.To<t3>(), x4.To<t4>(), x5.To<t5>(), x6.To<t6>()); \
+    }                                                       			\
+    struct name##_ {                                        			\
+        name##_() {                                         			\
+            GetSysFuncs().map6[#name]=&name;                            \
+            AddSysFunc(#name, ret##_TYPE, { t1##_TYPE, t2##_TYPE, t3##_TYPE, t4##_TYPE, t5##_TYPE, t6##_TYPE }, waitable, dev); \
+        }                                                   			\
+    } name##_instance

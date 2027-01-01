@@ -4,10 +4,12 @@
 
 #include "Animation.h"
 #include "AssetManager.h"
+#include "BSP.h"
 #include "FaceController.h"
 #include "GAS.h"
 #include "GKActor.h"
 #include "GKProp.h"
+#include "LookController.h"
 #include "ReportManager.h"
 #include "Scene.h"
 #include "SceneInitFile.h"
@@ -91,18 +93,19 @@ shpvoid EyeJitter(const std::string& actorName)
 }
 RegFunc1(EyeJitter, void, string, IMMEDIATE, REL_FUNC);
 
-/*
-shpvoid Glance(std::string actorName, int percentX, int percentY, int durationMs)
+shpvoid Glance(const std::string& actorName, int percentX, int percentY, int durationMs)
 {
-    return 0;
-}
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
 
-shpvoid GlanceX(std::string actorName, int leftPercentX, int leftPercentY,
-                int rightPercentX, int rightPercentY, int durationMs)
-{
+    actor->GetLookController()->Glance(percentX, percentY, durationMs, AddWait());
     return 0;
 }
-*/
+RegFunc4(Glance, void, string, int, int, int, WAITABLE, REL_FUNC);
 
 // SetEyeOffsets
 
@@ -424,65 +427,106 @@ shpvoid TurnToModel(const std::string& actorName, const std::string& modelName)
 }
 RegFunc2(TurnToModel, void, string, string, WAITABLE, REL_FUNC);
 
- /*
-shpvoid TurnHead(std::string actorName, int percentX, int percentY, int durationMs)
+shpvoid TurnHead(const std::string& actorName, int percentX, int percentY, int durationMs)
 {
- return 0;
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
+
+    actor->GetLookController()->TurnHead(percentX, percentY, durationMs, AddWait());
+    return 0;
 }
 RegFunc4(TurnHead, void, string, int, int, int, WAITABLE, REL_FUNC);
 
-shpvoid LookitActor(std::string actorName, std::string otherActorName,
-                     std::string componentsSpec, float durationSec)
+shpvoid LookitActor(const std::string& actorName, const std::string& otherActorName,
+                    const std::string& componentsSpec, float durationSec)
 {
+    Scene* scene = gSceneManager.GetScene();
+    GKActor* actor = scene != nullptr ? scene->GetActorByNoun(actorName) : nullptr;
+    GKActor* otherActor = scene != nullptr ? scene->GetActorByNoun(otherActorName) : nullptr;
+    if(actor == nullptr || otherActor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
+
+    actor->GetLookController()->LookAtActor(otherActor, componentsSpec, durationSec);
     return 0;
 }
 RegFunc4(LookitActor, void, string, string, string, float, IMMEDIATE, REL_FUNC);
 
-shpvoid LookitActorQuick(std::string actorName, std::string otherActorName,
-                         std::string componentsSpec, float durationSec)
+shpvoid LookitModel(const std::string& actorName, const std::string& modelName,
+                    const std::string& componentsSpec, float durationSec)
 {
-    return 0;
-}
-RegFunc4(LookitActorQuick, void, string, string, string, float, IMMEDIATE, REL_FUNC);
+    Scene* scene = gSceneManager.GetScene();
+    GKActor* actor = scene != nullptr ? scene->GetActorByNoun(actorName) : nullptr;
+    GKObject* model = scene != nullptr ? scene->GetSceneObjectByModelName(modelName) : nullptr;
+    if(actor == nullptr || model == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
 
-shpvoid LookitModel(std::string actorName, std::string modelName,
-                    std::string componentsSpec, float durationSec)
-{
+    actor->GetLookController()->LookAtObject(model, componentsSpec, durationSec);
     return 0;
 }
 RegFunc4(LookitModel, void, string, string, string, float, IMMEDIATE, REL_FUNC);
 
-shpvoid LookitModelQuick(std::string actorName, std::string modelName,
-                         std::string componentsSpec, float durationSec)
+shpvoid LookitPoint(const std::string& actorName, float x, float y, float z,
+                    const std::string& componentsSpec, float durationSec)
 {
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
+
+    actor->GetLookController()->LookAtPoint(Vector3(x, y, z), componentsSpec, durationSec);
     return 0;
 }
-RegFunc4(LookitModelQuick, void, string, string, string, float, IMMEDIATE, REL_FUNC);
+RegFunc6(LookitPoint, void, string, float, float, float, string, float, IMMEDIATE, REL_FUNC);
 
-shpvoid LookitModelX(std::string actorName, std::string modelName, int mesh,
-                     std::string boxModifier, float offsetX, float offsetY, float offsetZ,
-                     std::string componentsSpec, float durationSec)
+shpvoid LookitSceneModel(const std::string& actorName, const std::string& modelName,
+                         const std::string& componentsSpec, float durationSec)
 {
+    Scene* scene = gSceneManager.GetScene();
+    GKActor* actor = scene != nullptr ? scene->GetActorByNoun(actorName) : nullptr;
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
+
+    GKObject* model = scene->GetSceneObjectByModelName(modelName);
+    if(model != nullptr)
+    {
+        actor->GetLookController()->LookAtObject(model, componentsSpec, durationSec);
+        return 0;
+    }
+
+    Vector3 position = scene->GetSceneData()->GetBSP()->GetPosition(modelName);
+    actor->GetLookController()->LookAtPoint(position, componentsSpec, durationSec);
     return 0;
 }
-//TODO: Need a new RegFuncX for 9 arguments!
+RegFunc4(LookitSceneModel, void, string, string, string, float, IMMEDIATE, REL_FUNC);
 
-//LookitModelQuickX
+shpvoid LookitCancel(const std::string& actorName)
+{
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
 
-//LookitNoun
-
-//LookitNounQuick
-
-//LookitPoint
-
-//LookitCameraAngle
-
-//LookitMouse
-
-//LookitPlayer
-
-//LookitCancel
-*/
+    actor->GetLookController()->Cancel();
+    return 0;
+}
+RegFunc1(LookitCancel, void, string, IMMEDIATE, REL_FUNC);
 
 shpvoid SetModelLighting(const std::string& modelName, float ambientRange, int red, int green, int blue)
 {

@@ -22,7 +22,7 @@ shpvoid SetNextEgo(); // DEV
 shpvoid SetPrevEgo(); // DEV
 
 // POSITIONS
-void AddPosition(const std::string& positionSpec);
+shpvoid AddPosition(const std::string& positionSpec);
 shpvoid DumpPosition(const std::string& positionName); // DEV
 shpvoid DumpPositions(); // DEV
 
@@ -36,11 +36,12 @@ std::string GetIndexedPosition(int index); // DEV
 int GetPositionCount(); // DEV
 
 // ACTORS
-void AddActor(const std::string& actorSpec);
+shpvoid AddActor(const std::string& actorSpec);
 int DoesActorExist(const std::string& actorName);
 
 // MODELS
-void AddModel(const std::string& modelSpec);
+shpvoid AddModel(const std::string& modelSpec);
+shpvoid SetBoundaryMap(const std::string& boundaryMapName, float worldX, float worldY, float offsetX, float offsetY);
 int DoesModelExist(const std::string& modelName);
 shpvoid DumpModelNames(); // DEV
 

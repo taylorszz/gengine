@@ -13,6 +13,7 @@
 // can just worry about using the data, and not deal with loading and override intricacies.
 //
 #pragma once
+#include <deque>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,7 @@ class BSP;
 class BSPLightmap;
 class GKActor;
 class NVC;
+class PersistState;
 class Skybox;
 class Soundtrack;
 class WalkerBoundary;
@@ -80,6 +82,14 @@ public:
 
     const SceneModel* FindSceneModelForLoad(const std::string& modelName);
     const SceneActor* FindSceneActorForLoad(const std::string& modelName);
+
+    // Runtime AddPosition/AddActor/AddModel support.
+    const ScenePosition* AddRuntimePosition(const std::string& spec);
+    const SceneActor* AddRuntimeActor(const std::string& spec);
+    const SceneModel* AddRuntimeModel(const std::string& spec);
+    void OnPersistRuntimeObjects(PersistState& ps);
+    const std::vector<std::string>& GetRuntimeActorSpecs() const { return mRuntimeActorSpecs; }
+    const std::vector<std::string>& GetRuntimeModelSpecs() const { return mRuntimeModelSpecs; }
 
 private:
     Timeblock mTimeblock;
@@ -138,6 +148,15 @@ private:
     // Combined generic and specific action sets.
     // Each set contains multiple actions.
     std::vector<NVC*> mActionSets;
+
+    // Specs and owned definitions added at runtime by Sheep.
+    // Deques keep pointers stable after push.
+    std::vector<std::string> mRuntimePositionSpecs;
+    std::vector<std::string> mRuntimeActorSpecs;
+    std::vector<std::string> mRuntimeModelSpecs;
+    std::deque<ScenePosition> mRuntimePositions;
+    std::deque<SceneActor> mRuntimeActors;
+    std::deque<SceneModel> mRuntimeModels;
 
     void AddActorBlocks(const std::vector<ConditionalBlock<SceneActor>>& actorBlocks);
     void AddModelBlocks(const std::vector<ConditionalBlock<SceneModel>>& modelBlocks);

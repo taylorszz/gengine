@@ -3,7 +3,9 @@
 #include "Animator.h"
 #include "GasPlayer.h"
 #include "GKActor.h"
+#include "GKObject.h"
 #include "LocationManager.h"
+#include "LookController.h"
 #include "Random.h"
 #include "SceneManager.h"
 
@@ -308,5 +310,28 @@ float LocationGasNode::Execute(GasPlayer* player)
 {
     GKObject* owner = static_cast<GKObject*>(player->GetOwner());
     gLocationManager.SetActorLocation(owner->GetNoun(), location);
+    return 0.0f;
+}
+
+float LookAtGasNode::Execute(GasPlayer* player)
+{
+    GKActor* actor = static_cast<GKActor*>(player->GetOwner());
+    if(actor == nullptr || actor->GetLookController() == nullptr)
+    {
+        return 0.0f;
+    }
+
+    GKActor* targetActor = gSceneManager.GetScene()->GetActorByNoun(noun);
+    if(targetActor != nullptr)
+    {
+        actor->GetLookController()->LookAtActor(targetActor, componentsSpec, durationSec);
+        return 0.0f;
+    }
+
+    GKObject* targetObject = gSceneManager.GetScene()->GetSceneObjectByNoun(noun);
+    if(targetObject != nullptr)
+    {
+        actor->GetLookController()->LookAtObject(targetObject, componentsSpec, durationSec);
+    }
     return 0.0f;
 }

@@ -3,6 +3,8 @@
 #include "ActionManager.h"
 #include "AssetManager.h"
 #include "BSP.h"
+#include "Model.h"
+#include "PersistState.h"
 #include "ReportManager.h"
 #include "SheepManager.h"
 #include "Skybox.h"
@@ -327,6 +329,16 @@ const SceneModel* SceneData::FindSceneModelForLoad(const std::string& modelName)
     {
         sceneModel = mGeneralSIF->FindModel(modelName);
     }
+    if(sceneModel == nullptr)
+    {
+        for(const SceneModel& runtimeModel : mRuntimeModels)
+        {
+            if(StringUtil::EqualsIgnoreCase(runtimeModel.name, modelName))
+            {
+                return &runtimeModel;
+            }
+        }
+    }
     return sceneModel;
 }
 
@@ -341,7 +353,108 @@ const SceneActor* SceneData::FindSceneActorForLoad(const std::string& modelName)
     {
         sceneActor = mGeneralSIF->FindActor(modelName);
     }
+    if(sceneActor == nullptr)
+    {
+        for(const SceneActor& runtimeActor : mRuntimeActors)
+        {
+            if(runtimeActor.model != nullptr &&
+               StringUtil::EqualsIgnoreCase(runtimeActor.model->GetNameNoExtension(), modelName))
+            {
+                return &runtimeActor;
+            }
+        }
+    }
     return sceneActor;
+}
+
+const ScenePosition* SceneData::AddRuntimePosition(const std::string& spec)
+{
+    ScenePosition position;
+    if(!SceneInitFile::ParsePositionSpec(spec, position))
+    {
+        return nullptr;
+    }
+
+    const ScenePosition* existing = GetScenePosition(position.label);
+    if(existing != nullptr)
+    {
+        return existing;
+    }
+
+    mRuntimePositions.push_back(position);
+    mRuntimePositionSpecs.push_back(spec);
+    mPositions.push_back(&mRuntimePositions.back());
+    return &mRuntimePositions.back();
+}
+
+const SceneActor* SceneData::AddRuntimeActor(const std::string& spec)
+{
+    SceneActor actor;
+    if(!SceneInitFile::ParseActorSpec(spec, AssetScope::Scene, actor))
+    {
+        return nullptr;
+    }
+
+    const SceneActor* existing = FindSceneActorForLoad(actor.model->GetNameNoExtension());
+    if(existing != nullptr)
+    {
+        return existing;
+    }
+
+    mRuntimeActors.push_back(actor);
+    mRuntimeActorSpecs.push_back(spec);
+    mActors.push_back(&mRuntimeActors.back());
+    return &mRuntimeActors.back();
+}
+
+const SceneModel* SceneData::AddRuntimeModel(const std::string& spec)
+{
+    SceneModel model;
+    if(!SceneInitFile::ParseModelSpec(spec, AssetScope::Scene, model))
+    {
+        return nullptr;
+    }
+
+    const SceneModel* existing = FindSceneModelForLoad(model.name);
+    if(existing != nullptr)
+    {
+        return existing;
+    }
+
+    mRuntimeModels.push_back(model);
+    mRuntimeModelSpecs.push_back(spec);
+    mModels.push_back(&mRuntimeModels.back());
+    return &mRuntimeModels.back();
+}
+
+void SceneData::OnPersistRuntimeObjects(PersistState& ps)
+{
+    ps.Xfer(PERSIST_VAR(mRuntimePositionSpecs));
+    ps.Xfer(PERSIST_VAR(mRuntimeActorSpecs));
+    ps.Xfer(PERSIST_VAR(mRuntimeModelSpecs));
+
+    if(ps.IsLoading())
+    {
+        std::vector<std::string> positionSpecs = mRuntimePositionSpecs;
+        std::vector<std::string> actorSpecs = mRuntimeActorSpecs;
+        std::vector<std::string> modelSpecs = mRuntimeModelSpecs;
+        mRuntimePositionSpecs.clear();
+        mRuntimeActorSpecs.clear();
+        mRuntimeModelSpecs.clear();
+
+        for(const std::string& spec : positionSpecs)
+        {
+            AddRuntimePosition(spec);
+        }
+        for(const std::string& spec : actorSpecs)
+        {
+            AddRuntimeActor(spec);
+        }
+        for(const std::string& spec : modelSpecs)
+        {
+            AddRuntimeModel(spec);
+        }
+    }
 }
 
 void SceneData::AddActorBlocks(const std::vector<ConditionalBlock<SceneActor>>& actorBlocks)
