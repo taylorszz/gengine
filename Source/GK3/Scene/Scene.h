@@ -66,7 +66,12 @@ public:
     bool InitEgoPosition(const std::string& positionName);
     void SetCameraPosition(const std::string& cameraName);
     void SetCameraPositionForConversation(const std::string& conversationName, bool isInitial);
-    void GlideToCameraPosition(const std::string& cameraName, std::function<void()> finishCallback);
+    void GlideToCameraPosition(const std::string& cameraName, std::function<void()> finishCallback, float numSteps = 0.0f);
+
+    void SetDefaultDialogueCamera(const std::string& cameraName);
+    void ClearDefaultDialogueCamera();
+    void ApplyDefaultDialogueCamera();
+    void RefreshConversationCamera();
 
     SceneCastResult Raycast(const Ray& ray, bool interactiveOnly, GKObject** ignore = nullptr, int ignoreCount = 1) const;
     SceneCastResult RaycastAABBs(const Ray& ray, GKObject** ignore = nullptr, int ignoreCount = 1) const;
@@ -181,6 +186,9 @@ private:
     // The most recently "active" object.
     // In other words, the last object the action bar was shown for.
     GKObject* mActiveObject = nullptr;
+
+    // Camera used for the current conversation when cinematic cameras are disabled.
+    std::string mDefaultDialogueCameraName;
 
     // If true, the scene is paused (won't update).
     bool mPaused = false;

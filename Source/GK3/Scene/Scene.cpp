@@ -14,6 +14,7 @@
 #include "Collisions.h"
 #include "Color32.h"
 #include "Debug.h"
+#include "DialogueManager.h"
 #include "GameCamera.h"
 #include "GameProgress.h"
 #include "GameTimers.h"
@@ -386,7 +387,7 @@ void Scene::SetCameraPositionForConversation(const std::string& conversationName
     }
 }
 
-void Scene::GlideToCameraPosition(const std::string& cameraName, std::function<void()> finishCallback)
+void Scene::GlideToCameraPosition(const std::string& cameraName, std::function<void()> finishCallback, float numSteps)
 {
     // Find camera or fail. Any *named* camera type is valid.
     const SceneCamera* camera = mSceneData->GetAnyCameraWithName(cameraName);
@@ -404,7 +405,51 @@ void Scene::GlideToCameraPosition(const std::string& cameraName, std::function<v
 
     // Do the glide.
     //TODO: Set FOV here or no?
-    mCamera->Glide(camera->position, camera->angle, finishCallback);
+    // Original GlideToCameraAngleX passes a step count. GK3 animation timing is 15 fps, and PLO202A uses 10 and 20 steps.
+    float duration = (numSteps > 0.0f) ? (numSteps / 15.0f) : -1.0f;
+    mCamera->Glide(camera->position, camera->angle, finishCallback, duration);
+}
+
+void Scene::SetDefaultDialogueCamera(const std::string& cameraName)
+{
+    mDefaultDialogueCameraName = cameraName;
+    ApplyDefaultDialogueCamera();
+}
+
+void Scene::ClearDefaultDialogueCamera()
+{
+    mDefaultDialogueCameraName.clear();
+}
+
+void Scene::ApplyDefaultDialogueCamera()
+{
+    // The default dialogue camera is used when cinematic cameras are disabled during a conversation.
+    if(mDefaultDialogueCameraName.empty() || GameCamera::AreCinematicsEnabled())
+    {
+        return;
+    }
+    if(!gDialogueManager.InConversation())
+    {
+        return;
+    }
+    SetCameraPosition(mDefaultDialogueCameraName);
+}
+
+void Scene::RefreshConversationCamera()
+{
+    if(!gDialogueManager.InConversation())
+    {
+        return;
+    }
+
+    if(GameCamera::AreCinematicsEnabled())
+    {
+        SetCameraPositionForConversation(gDialogueManager.GetConversation(), false);
+    }
+    else
+    {
+        ApplyDefaultDialogueCamera();
+    }
 }
 
 namespace
@@ -1112,6 +1157,12 @@ void Scene::OnPersist(PersistState& ps)
 
     // Save/load any override scene name.
     ps.Xfer(PERSIST_VAR(mOverrideSceneName));
+
+    // Default dialogue camera was added in save version 5.
+    if(ps.GetFormatVersionNumber() >= 5)
+    {
+        ps.Xfer(PERSIST_VAR(mDefaultDialogueCameraName));
+    }
 
     // Need to save/load walker boundary to remember changes to walkable regions that may occur during a scene.
     mSceneData->GetWalkerBoundary()->OnPersist(ps);

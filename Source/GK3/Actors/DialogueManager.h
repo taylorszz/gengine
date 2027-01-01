@@ -27,6 +27,7 @@ public:
     void SetConversation(const std::string& conversation, const std::function<void()>& finishCallback);
     void EndConversation(const std::function<void()>& finishCallback);
     bool InConversation() const { return !mConversation.empty(); }
+    const std::string& GetConversation() const { return mConversation; }
 
 private:
     // A "license plate" is an identifier for a "YAK" or "VO WAV" file. They look like this: 0CAEI1IQ71

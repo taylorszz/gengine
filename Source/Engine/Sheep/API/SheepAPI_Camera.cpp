@@ -105,6 +105,10 @@ RegFunc1(SetCameraClipFront, void, float, IMMEDIATE, REL_FUNC);
 shpvoid EnableCinematics()
 {
     GameCamera::SetCinematicsEnabled(true);
+    if(gSceneManager.GetScene() != nullptr)
+    {
+        gSceneManager.GetScene()->RefreshConversationCamera();
+    }
     return 0;
 }
 RegFunc0(EnableCinematics, void, IMMEDIATE, REL_FUNC);
@@ -112,9 +116,19 @@ RegFunc0(EnableCinematics, void, IMMEDIATE, REL_FUNC);
 shpvoid DisableCinematics()
 {
     GameCamera::SetCinematicsEnabled(false);
+    if(gSceneManager.GetScene() != nullptr)
+    {
+        gSceneManager.GetScene()->RefreshConversationCamera();
+    }
     return 0;
 }
 RegFunc0(DisableCinematics, void, IMMEDIATE, REL_FUNC);
+
+int IsCameraGlideEnabled()
+{
+    return GameCamera::IsCameraGlideEnabled() ? 1 : 0;
+}
+RegFunc0(IsCameraGlideEnabled, int, IMMEDIATE, REL_FUNC);
 
 shpvoid EnableCameraBoundaries()
 {
@@ -168,6 +182,13 @@ shpvoid GlideToCameraAngle(const std::string& cameraName)
     return 0;
 }
 RegFunc1(GlideToCameraAngle, void, string, WAITABLE, REL_FUNC);
+
+shpvoid GlideToCameraAngleX(const std::string& cameraName, float numSteps)
+{
+    gSceneManager.GetScene()->GlideToCameraPosition(cameraName, AddWait(), numSteps);
+    return 0;
+}
+RegFunc2(GlideToCameraAngleX, void, string, float, WAITABLE, REL_FUNC);
 
 shpvoid CutToCameraAngle(const std::string& cameraName)
 {

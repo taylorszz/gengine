@@ -94,10 +94,11 @@ Vector2 GameCamera::GetAngle() const
     return Vector2(mYaw, mPitch);
 }
 
-void GameCamera::Glide(const Vector3& position, const Vector2& angle, std::function<void()> callback)
+void GameCamera::Glide(const Vector3& position, const Vector2& angle, std::function<void()> callback, float duration)
 {
     mGliding = true;
     mEndGlideCallback = callback;
+    mGlideDuration = (duration > 0.0f) ? duration : kGlideDuration;
 
     // Save glide to position/rotation.
     mGlidePosition = position;
@@ -348,7 +349,7 @@ void GameCamera::SceneUpdate(float deltaTime)
     // Handle camera glide behavior.
     if(mGliding)
     {
-        float t = Math::Clamp(mGlideTimer / kGlideDuration, 0.0f, 1.0f);
+        float t = Math::Clamp(mGlideTimer / mGlideDuration, 0.0f, 1.0f);
         if(!IsCameraGlideEnabled())
         {
             t = 1.0f;

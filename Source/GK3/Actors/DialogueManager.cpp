@@ -166,6 +166,10 @@ void DialogueManager::SetConversation(const std::string& conversation, const std
     {
         gSceneManager.GetScene()->SetCameraPositionForConversation(conversation, true);
     }
+    else
+    {
+        gSceneManager.GetScene()->ApplyDefaultDialogueCamera();
+    }
 
     // Clear any previously saved fidgets.
     mSavedTalkFidgets.clear();

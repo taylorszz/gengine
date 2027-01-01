@@ -1,6 +1,9 @@
 #include "SheepAPI_Assets.h"
 
 #include "AssetManager.h"
+#include "ReportManager.h"
+#include "SheepScript.h"
+#include "StringUtil.h"
 
 using namespace std;
 
@@ -47,3 +50,27 @@ shpvoid NeedDiscResources(int discNum)
     return 0;
 }
 RegFunc1(NeedDiscResources, void, int, IMMEDIATE, REL_FUNC);
+
+shpvoid PreloadSheep(const std::string& sheepFileName, const std::string& functionName)
+{
+    SheepScript* script = gAssetManager.LoadAsset<SheepScript>(sheepFileName, AssetScope::Scene);
+    if(script == nullptr)
+    {
+        gReportManager.Log("Error", StringUtil::Format("Error: unable to find sheep file `%s`", sheepFileName.c_str()));
+        ExecError();
+        return 0;
+    }
+
+    std::string resolvedFunctionName = functionName;
+    if(!resolvedFunctionName.empty() && resolvedFunctionName.back() != '$')
+    {
+        resolvedFunctionName += "$";
+    }
+    if(!resolvedFunctionName.empty() && script->GetFunctionOffset(resolvedFunctionName) < 0)
+    {
+        gReportManager.Log("Error", StringUtil::Format("Error: unable to find sheep function `%s` in `%s`", functionName.c_str(), sheepFileName.c_str()));
+        ExecError();
+    }
+    return 0;
+}
+RegFunc2(PreloadSheep, void, string, string, IMMEDIATE, REL_FUNC);

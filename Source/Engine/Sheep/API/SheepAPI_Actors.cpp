@@ -1,5 +1,7 @@
 #include "SheepAPI_Actors.h"
 
+#include <functional>
+
 #include "Animation.h"
 #include "AssetManager.h"
 #include "FaceController.h"
@@ -7,8 +9,10 @@
 #include "GKActor.h"
 #include "GKProp.h"
 #include "ReportManager.h"
+#include "Scene.h"
 #include "SceneInitFile.h"
 #include "SceneManager.h"
+#include "GKObject.h"
 
 using namespace std;
 
@@ -373,18 +377,59 @@ shpvoid SetWalkAnim(const std::string& actorName, const std::string& start, cons
 }
 RegFunc5(SetWalkAnim, void, string, string, string, string, string, IMMEDIATE, REL_FUNC);
 
+shpvoid ClownShoes(const std::string& actorName)
+{
+    GKActor* actor = gSceneManager.GetScene()->GetActorByNoun(actorName);
+    if(actor != nullptr)
+    {
+        actor->SetShoeType("Clown");
+    }
+    else
+    {
+        ExecError();
+    }
+    return 0;
+}
+RegFunc1(ClownShoes, void, string, IMMEDIATE, REL_FUNC);
+
+shpvoid TurnToModel(const std::string& actorName, const std::string& modelName)
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene == nullptr)
+    {
+        return 0;
+    }
+
+    GKActor* actor = scene->GetActorByNoun(actorName);
+    GKObject* model = scene->GetSceneObjectByModelName(modelName);
+    if(actor == nullptr || model == nullptr)
+    {
+        ExecError();
+        return 0;
+    }
+
+    Vector3 direction = model->GetAABB().GetCenter() - actor->GetPosition();
+    direction.y = 0.0f;
+
+    std::function<void()> waitCallback = AddWait();
+    if(direction.GetLengthSq() > 0.0f)
+    {
+        actor->TurnTo(Heading::FromDirection(direction), waitCallback);
+    }
+    else if(waitCallback != nullptr)
+    {
+        waitCallback();
+    }
+    return 0;
+}
+RegFunc2(TurnToModel, void, string, string, WAITABLE, REL_FUNC);
+
  /*
 shpvoid TurnHead(std::string actorName, int percentX, int percentY, int durationMs)
 {
  return 0;
 }
 RegFunc4(TurnHead, void, string, int, int, int, WAITABLE, REL_FUNC);
-
-shpvoid TurnToModel(std::string actorName, std::string modelName)
-{
- return 0;
-}
-RegFunc2(TurnToModel, void, string, string, WAITABLE, REL_FUNC);
 
 shpvoid LookitActor(std::string actorName, std::string otherActorName,
                      std::string componentsSpec, float durationSec)

@@ -44,3 +44,4 @@ shpvoid OpenFile(const std::string& fileName); // DEV
 
 // MISC
 shpvoid NeedDiscResources(int discNum);
+shpvoid PreloadSheep(const std::string& sheepFileName, const std::string& functionName);

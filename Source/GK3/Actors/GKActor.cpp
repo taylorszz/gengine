@@ -414,6 +414,10 @@ void GKActor::SnapToFloor()
 
 const std::string& GKActor::GetShoeType() const
 {
+    if(!mShoeType.empty())
+    {
+        return mShoeType;
+    }
     if(mCharConfig != nullptr)
     {
         return mCharConfig->shoeType;
@@ -423,6 +427,11 @@ const std::string& GKActor::GetShoeType() const
         static std::string defaultShoeType = "Male Leather";
         return defaultShoeType;
     }
+}
+
+void GKActor::SetShoeType(const std::string& shoeType)
+{
+    mShoeType = shoeType;
 }
 
 Vector3 GKActor::GetHeadPosition() const
@@ -601,6 +610,12 @@ void GKActor::OnPersist(PersistState& ps)
 
     // Save/load shadow enabled state.
     ps.Xfer(PERSIST_VAR(mShadowEnabled));
+
+    // Shoe type override was added in save version 5.
+    if(ps.GetFormatVersionNumber() >= 5)
+    {
+        ps.Xfer(PERSIST_VAR(mShoeType));
+    }
 
     // Persist walker state.
     mWalker->OnPersist(ps);

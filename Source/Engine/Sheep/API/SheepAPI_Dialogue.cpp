@@ -57,9 +57,25 @@ RegFunc1(ContinueDialogueNoFidgets, void, int, WAITABLE, REL_FUNC);
 
 shpvoid SetDefaultDialogueCamera(const std::string& cameraName)
 {
+    Scene* scene = gSceneManager.GetScene();
+    if(scene != nullptr)
+    {
+        scene->SetDefaultDialogueCamera(cameraName);
+    }
     return 0;
 }
 RegFunc1(SetDefaultDialogueCamera, void, string, IMMEDIATE, REL_FUNC);
+
+shpvoid ClearDefaultDialogueCamera()
+{
+    Scene* scene = gSceneManager.GetScene();
+    if(scene != nullptr)
+    {
+        scene->ClearDefaultDialogueCamera();
+    }
+    return 0;
+}
+RegFunc0(ClearDefaultDialogueCamera, void, IMMEDIATE, REL_FUNC);
 
 shpvoid SetConversation(const std::string& conversationName)
 {

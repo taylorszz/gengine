@@ -7,6 +7,7 @@
 #include "Font.h"
 #include "GameCamera.h"
 #include "GameProgress.h"
+#include "SceneManager.h"
 #include "GEngine.h"
 #include "GK3UI.h"
 #include "HintManager.h"
@@ -826,6 +827,10 @@ void OptionBar::OnCinematicsButtonPressed(UIButton* button)
     else if(button == mCinematicsOnButton)
     {
         GameCamera::SetCinematicsEnabled(true);
+    }
+    if(gSceneManager.GetScene() != nullptr)
+    {
+        gSceneManager.GetScene()->RefreshConversationCamera();
     }
     RefreshCinematicsButtonState();
 }

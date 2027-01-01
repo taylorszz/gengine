@@ -43,7 +43,7 @@ public:
     void SetForcedCinematicMode(bool forced) { mForcedCinematicMode = forced; }
     bool IsForcedCinematicMode() const { return mForcedCinematicMode; }
 
-    void Glide(const Vector3& position, const Vector2& angle, std::function<void()> callback);
+    void Glide(const Vector3& position, const Vector2& angle, std::function<void()> callback, float duration = -1.0f);
 
     void Inspect(const std::string& noun, const Vector3& position, const Vector2& angle, const std::function<void()>& callback);
     void Uninspect(const std::function<void()>& callback);
@@ -167,6 +167,7 @@ private:
     // Duration of the glide.
     // The original game uses an EXTREMELY short duration - imo it looks a bit better slower.
     const float kGlideDuration = 0.25f;
+    float mGlideDuration = 0.25f;
     float mGlideTimer = 0.0f;
 
     // Callback for end of glide.

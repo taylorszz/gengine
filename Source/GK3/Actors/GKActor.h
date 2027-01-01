@@ -69,6 +69,7 @@ public:
 
     // Floors
     const std::string& GetShoeType() const;
+    void SetShoeType(const std::string& shoeType);
     void SnapToFloor();
     Vector3 GetFloorPosition() const;
     Texture* GetFloorTypeWalkingOn() const { return mFloorTexture; }
@@ -115,6 +116,9 @@ private:
     const float kNoFloorValue = FLT_MAX;
     float mFloorHeight = kNoFloorValue;
     Texture* mFloorTexture = nullptr;
+
+    // Optional per-actor shoe type override. Empty means use the character config default.
+    std::string mShoeType;
 
     // Is this actor's shadow enabled?
     bool mShadowEnabled = true;
