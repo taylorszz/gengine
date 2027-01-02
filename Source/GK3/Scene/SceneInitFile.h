@@ -51,6 +51,9 @@ struct GeneralBlock
     //globalLightColor?
     Vector3 globalLightAmbient;
 
+    // Optional custom scene type from SIF GENERAL, e.g. Chess, Langolier, Laser.
+    std::string customSceneName;
+
     std::string skyboxLeftTextureName;
     std::string skyboxRightTextureName;
     std::string skyboxBackTextureName;
@@ -158,6 +161,9 @@ struct SceneActor
 
     // If true, this actor will be the EGO (player controlled character).
     bool ego = false;
+
+    // If set, this actor uses "fixed" lighting - just use this color directly.
+    Color32 fixedLightingColor = Color32::Magenta;
 };
 
 struct SceneModel
@@ -202,6 +208,16 @@ struct SceneModel
     // If set, this model uses "fixed" lighting - just use this color directly.
     // All other scene or global lighting is ignored.
     Color32 fixedLightingColor = Color32::Magenta;
+
+    // Optional blob-shadow flags from the SIF. Props default to no shadow unless "shadow" is set.
+    bool shadow = false;
+    bool noShadow = false;
+};
+
+struct SceneModelGroup
+{
+    std::string name;
+    std::vector<std::string> modelNames;
 };
 
 struct SceneConversation
@@ -268,6 +284,8 @@ public:
 
     const std::vector<ConditionalBlock<NVC*>>& GetActionBlocks() const { return mActions; }
 
+    const std::vector<ConditionalBlock<SceneModelGroup>>& GetGroupBlocks() const { return mGroups; }
+
     // Parse a single SIF-style spec line used by AddPosition/AddActor/AddModel.
     static bool ParsePositionSpec(const std::string& spec, ScenePosition& outPosition);
     static bool ParseActorSpec(const std::string& spec, AssetScope scope, SceneActor& outActor);
@@ -306,6 +324,9 @@ private:
     // ACTIONS
     // This one's also pointers b/c NVCs are Assets.
     std::vector<ConditionalBlock<NVC*>> mActions;
+
+    // GROUPS
+    std::vector<ConditionalBlock<SceneModelGroup>> mGroups;
 
     void ParseFromData(uint8_t* data, uint32_t dataLength);
 };

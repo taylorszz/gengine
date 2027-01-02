@@ -131,11 +131,14 @@ void Soundtrack::Load(AssetData& data)
             for(auto& line : section.lines)
             {
                 IniKeyValue& entry = line.entries[0];
-                if(StringUtil::EqualsIgnoreCase(entry.key, "MinWaitMs"))
+                if(StringUtil::EqualsIgnoreCase(entry.key, "MinWaitMs") ||
+                   StringUtil::EqualsIgnoreCase(entry.key, "MisWaitMS") ||
+                   StringUtil::EqualsIgnoreCase(entry.key, "MinDistWaitMS"))
                 {
                     node->minWaitTimeMs = entry.GetValueAsInt();
                 }
-                else if(StringUtil::EqualsIgnoreCase(entry.key, "MaxWaitMs"))
+                else if(StringUtil::EqualsIgnoreCase(entry.key, "MaxWaitMs") ||
+                        StringUtil::EqualsIgnoreCase(entry.key, "MaxDistWaitMS"))
                 {
                     node->maxWaitTimeMs = entry.GetValueAsInt();
                 }

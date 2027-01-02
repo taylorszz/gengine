@@ -165,6 +165,11 @@ void GKActor::Init(const SceneData& sceneData)
         //TODO: Ambient Color?
     }
 
+    if(mActorDef->fixedLightingColor != Color32::Magenta)
+    {
+        SetFixedLightingColor(mActorDef->fixedLightingColor);
+    }
+
     // Sample an init anim (if any) that poses the GKActor as needed for scene start.
     if(mActorDef->initAnim != nullptr)
     {
@@ -590,7 +595,7 @@ AABB GKActor::GetAABB() const
 void GKActor::SetShadowEnabled(bool enabled)
 {
     mShadowEnabled = enabled;
-    mShadowActor->SetActive(enabled);
+    mShadowActor->SetActive(mShadowEnabled && IsActive());
 }
 
 void GKActor::OnPersist(PersistState& ps)
@@ -626,7 +631,7 @@ void GKActor::OnPersist(PersistState& ps)
     // If loading, we need to potentially refresh state based on loaded data.
     if(ps.IsLoading())
     {
-        mShadowActor->SetActive(mShadowEnabled);
+        mShadowActor->SetActive(mShadowEnabled && IsActive());
 
         // Make sure these values are up-to-date, or else they may have stale values from the actor's init code.
         // Remember, we are loading an actor's state after scene load/init code has already executed.

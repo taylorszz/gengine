@@ -101,6 +101,7 @@ public:
 
     void ApplyTextureToSceneModel(const std::string& modelName, Texture* texture);
     void SetSceneModelVisibility(const std::string& modelName, bool visible);
+    void SetModelGroupVisibility(const std::string& groupName, bool visible);
     bool IsSceneModelVisible(const std::string& modelName) const;
     bool DoesSceneModelExist(const std::string& modelName) const;
 

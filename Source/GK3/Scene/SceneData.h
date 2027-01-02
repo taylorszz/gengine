@@ -51,10 +51,12 @@ public:
     const std::vector<std::string>& GetCameraBoundsModelNames() const { return mGeneralSettings.cameraBoundsModelNames; }
 
     const Vector3& GetGlobalLightPosition() const { return mGeneralSettings.globalLightPosition; }
+    const std::string& GetCustomSceneName() const { return mGeneralSettings.customSceneName; }
 
     // ACTORS/MODELS
     const std::vector<const SceneActor*>& GetActors() const { return mActors; }
     const std::vector<const SceneModel*>& GetModels() const { return mModels; }
+    const SceneModelGroup* GetModelGroup(const std::string& groupName) const;
 
     // POSITIONS
     const std::vector<const ScenePosition*>& GetScenePositions() const { return mPositions; }
@@ -126,6 +128,9 @@ private:
     // Combined generic and specific models to spawn.
     std::vector<const SceneModel*> mModels;
 
+    // Combined generic and specific model groups.
+    std::vector<const SceneModelGroup*> mGroups;
+
     // Combined generic and specific positions to use.
     std::vector<const ScenePosition*> mPositions;
 
@@ -160,6 +165,7 @@ private:
 
     void AddActorBlocks(const std::vector<ConditionalBlock<SceneActor>>& actorBlocks);
     void AddModelBlocks(const std::vector<ConditionalBlock<SceneModel>>& modelBlocks);
+    void AddGroupBlocks(const std::vector<ConditionalBlock<SceneModelGroup>>& groupBlocks);
     void AddPositionBlocks(const std::vector<ConditionalBlock<ScenePosition>>& positionBlocks);
 
     void AddInspectCameraBlocks(const std::vector<ConditionalBlock<SceneCamera>>& cameraBlocks);

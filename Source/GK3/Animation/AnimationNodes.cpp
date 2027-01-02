@@ -13,7 +13,9 @@
 #include "Heading.h"
 #include "LookController.h"
 #include "MeshRenderer.h"
+#include "MorphPlayer.h"
 #include "Renderer.h"
+#include "Scene.h"
 #include "SceneManager.h"
 #include "SoundtrackPlayer.h"
 #include "Texture.h"
@@ -70,8 +72,18 @@ void VertexAnimNode::Play(AnimationState* animState)
             // If this is an absolute anim, calculate the position/heading to set the model actor to when the anim plays.
             if(params.absolute)
             {
-                params.absolutePosition = CalcAbsolutePosition();
-                params.absoluteHeading = Heading::FromDegrees(absoluteWorldToModelHeading - absoluteModelToActorHeading);
+                if(absoluteFromCurrentPose)
+                {
+                    MeshRenderer* meshRenderer = obj->GetMeshRenderer();
+                    Actor* modelActor = meshRenderer != nullptr ? meshRenderer->GetOwner() : obj;
+                    params.absolutePosition = modelActor->GetPosition();
+                    params.absoluteHeading = obj->GetHeading();
+                }
+                else
+                {
+                    params.absolutePosition = CalcAbsolutePosition();
+                    params.absoluteHeading = Heading::FromDegrees(absoluteWorldToModelHeading - absoluteModelToActorHeading);
+                }
             }
 
             // If a parent is specified (or if we can detect that this anim should be parented by it's name), specify a parent in the vertex anim params.
@@ -130,8 +142,18 @@ void VertexAnimNode::Sample(int frame)
             params.absolute = absolute;
             if(absolute)
             {
-                params.absolutePosition = CalcAbsolutePosition();
-                params.absoluteHeading = Heading::FromDegrees(absoluteWorldToModelHeading - absoluteModelToActorHeading);
+                if(absoluteFromCurrentPose)
+                {
+                    MeshRenderer* meshRenderer = obj->GetMeshRenderer();
+                    Actor* modelActor = meshRenderer != nullptr ? meshRenderer->GetOwner() : obj;
+                    params.absolutePosition = modelActor->GetPosition();
+                    params.absoluteHeading = obj->GetHeading();
+                }
+                else
+                {
+                    params.absolutePosition = CalcAbsolutePosition();
+                    params.absoluteHeading = Heading::FromDegrees(absoluteWorldToModelHeading - absoluteModelToActorHeading);
+                }
             }
 
             // Move anims allow the actor associated with the model to stay in its final position when the animation ends, instead of reverting.
@@ -628,4 +650,24 @@ void DialogueAnimNode::Play(AnimationState* animState)
 void DialogueAnimNode::Sample(int frame)
 {
     Play(nullptr);
+}
+
+void MorphAnimNode::Play(AnimationState* animState)
+{
+    Animation* animation = gAssetManager.LoadAsset<Animation>(animationName, AssetScope::Scene);
+    Scene* scene = gSceneManager.GetScene();
+    if(animation == nullptr || scene == nullptr || scene->GetMorphPlayer() == nullptr)
+    {
+        return;
+    }
+    scene->GetMorphPlayer()->Start(animation, animStartFrame, morphFrames, nullptr);
+}
+
+void MorphAnimNode::Sample(int frame)
+{
+    Animation* animation = gAssetManager.LoadAsset<Animation>(animationName, AssetScope::Scene);
+    if(animation != nullptr)
+    {
+        gSceneManager.GetScene()->GetAnimator()->Sample(animation, animStartFrame);
+    }
 }

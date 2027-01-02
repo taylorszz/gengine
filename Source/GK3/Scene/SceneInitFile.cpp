@@ -42,6 +42,10 @@ void GeneralBlock::TakeOverridesFrom(const GeneralBlock& other)
     {
         sceneAssetName = other.sceneAssetName;
     }
+    if(!other.customSceneName.empty())
+    {
+        customSceneName = other.customSceneName;
+    }
 
     if(!other.floorModelName.empty())
     {
@@ -224,6 +228,10 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
             {
                 general.sceneAssetName = first.value;
             }
+            else if(StringUtil::EqualsIgnoreCase(first.key, "custom"))
+            {
+                general.customSceneName = first.value;
+            }
             else if(StringUtil::EqualsIgnoreCase(first.key, "floor"))
             {
                 general.floorModelName = first.value;
@@ -270,7 +278,8 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
                 for(size_t i = 1; i < line.entries.size(); ++i)
                 {
                     IniKeyValue& keyValue = line.entries[i];
-                    if(StringUtil::EqualsIgnoreCase(keyValue.key, "pos"))
+                    if(StringUtil::EqualsIgnoreCase(keyValue.key, "pos") ||
+                       StringUtil::EqualsIgnoreCase(keyValue.key, "position"))
                     {
                         general.globalLightPosition = keyValue.GetValueAsVector3();
                     }
@@ -306,7 +315,9 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
                     {
                         general.skyboxUpTextureName = keyValue.value;
                     }
-                    else if(StringUtil::EqualsIgnoreCase(keyValue.key, "down"))
+                    else if(StringUtil::EqualsIgnoreCase(keyValue.key, "down") ||
+                            StringUtil::EqualsIgnoreCase(keyValue.key, "\\down") ||
+                            StringUtil::EqualsIgnoreCase(keyValue.key, "\\\\down"))
                     {
                         general.skyboxDownTextureName = keyValue.value;
                     }
@@ -628,6 +639,11 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
                 {
                     actor.ego = true;
                 }
+                else if(StringUtil::EqualsIgnoreCase(keyValue.key, "fullColor"))
+                {
+                    Vector3 colorVec = keyValue.GetValueAsVector3();
+                    actor.fixedLightingColor = Color32(static_cast<int>(colorVec.x), static_cast<int>(colorVec.y), static_cast<int>(colorVec.z));
+                }
             }
         }
     }
@@ -713,6 +729,14 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
                     //TODO: This might not be needed at all, as it seems to only be used in the software renderer in the original game?
                     //model.ambient = keyValue.GetValueAsFloat();
                 }
+                else if(StringUtil::EqualsIgnoreCase(keyValue.key, "shadow"))
+                {
+                    model.shadow = true;
+                }
+                else if(StringUtil::EqualsIgnoreCase(keyValue.key, "noShadow"))
+                {
+                    model.noShadow = true;
+                }
             }
 
             // After parsing all the data, if this is a prop, load the model.
@@ -787,7 +811,8 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
                 {
                     region.label = keyValue.value;
                 }
-                else if(StringUtil::EqualsIgnoreCase(keyValue.key, "rect"))
+                else if(StringUtil::EqualsIgnoreCase(keyValue.key, "rect") ||
+                        StringUtil::EqualsIgnoreCase(keyValue.key, "pos"))
                 {
                     region.rect = keyValue.GetValueAsRect();
                 }
@@ -901,6 +926,55 @@ void SceneInitFile::ParseFromData(uint8_t* data, uint32_t dataLength)
             }
         }
     }
+
+    std::vector<IniSection> groupSections = parser.GetSections("GROUPS");
+    for(auto& section : groupSections)
+    {
+        mGroups.emplace_back();
+        ConditionalBlock<SceneModelGroup>& groupBlock = mGroups.back();
+
+        if(!section.condition.empty())
+        {
+            groupBlock.conditionText = section.condition;
+            groupBlock.condition = gSheepManager.Compile("Int Evaluation", section.condition);
+        }
+
+        for(auto& line : section.lines)
+        {
+            if(line.entries.empty()) { continue; }
+
+            groupBlock.items.emplace_back();
+            SceneModelGroup& group = groupBlock.items.back();
+
+            const IniKeyValue& first = line.entries.front();
+            if(StringUtil::EqualsIgnoreCase(first.key, "label") && !first.value.empty())
+            {
+                group.name = first.value;
+                for(size_t i = 1; i < line.entries.size(); ++i)
+                {
+                    if(!line.entries[i].key.empty())
+                    {
+                        group.modelNames.push_back(line.entries[i].key);
+                    }
+                }
+            }
+            else
+            {
+                group.name = first.key;
+                if(!first.value.empty())
+                {
+                    group.modelNames.push_back(first.value);
+                }
+                for(size_t i = 1; i < line.entries.size(); ++i)
+                {
+                    if(!line.entries[i].key.empty())
+                    {
+                        group.modelNames.push_back(line.entries[i].key);
+                    }
+                }
+            }
+        }
+    }
 }
 
 namespace
@@ -1005,6 +1079,11 @@ namespace
         {
             outActor.ego = true;
         }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "fullColor"))
+        {
+            Vector3 colorVec = keyValue.GetValueAsVector3();
+            outActor.fixedLightingColor = Color32(static_cast<int>(colorVec.x), static_cast<int>(colorVec.y), static_cast<int>(colorVec.z));
+        }
     }
     return outActor.model != nullptr;
 }
@@ -1072,6 +1151,14 @@ namespace
         else if(StringUtil::EqualsIgnoreCase(keyValue.key, "fullLighting"))
         {
             outModel.fixedLightingColor = Color32::White;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "shadow"))
+        {
+            outModel.shadow = true;
+        }
+        else if(StringUtil::EqualsIgnoreCase(keyValue.key, "noShadow"))
+        {
+            outModel.noShadow = true;
         }
     }
 

@@ -200,16 +200,16 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
                     mVertexAnimNodes.push_back(node);
                 }
 
-                /*
-                // A very select few animations use the ABSOLUTE keyword here, which I guessed was a shorthand for "0, 0, 0, 0, 0, 0, 0, 0" which is frequently used for absolute anims.
-                // BUT NO! This code screws up some animations where it's used (such as Grace in the hotel room during Day 1, 6PM).
-                // I have no idea what it does, but so far it seems like it isn't needed.
-                if(line.entries.size() > 2 && StringUtil::EqualsIgnoreCase(line.entries[2].value, "ABSOLUTE"))
+                // A few talk MOMs use ABSOLUTE with no offsets. The vertex data is local-space, so
+                // play the anim as absolute at the actor's current pose rather than at world origin.
+                if(line.entries.size() > 2 &&
+                   (StringUtil::EqualsIgnoreCase(line.entries[2].key, "ABSOLUTE") ||
+                    StringUtil::EqualsIgnoreCase(line.entries[2].value, "ABSOLUTE")))
                 {
                     node->absolute = true;
+                    node->absoluteFromCurrentPose = true;
                     continue;
                 }
-                */
 
                 // See if there are enough args for the (x1, y1, z1) and (angle1) values.
                 if(line.entries.size() < 6) { continue; }
@@ -296,28 +296,36 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
             }
         }
         // "MTextures" changes textures on a model or actor.
-        else if(StringUtil::EqualsIgnoreCase(section.name, "MTEXTURES"))
+        else if(StringUtil::EqualsIgnoreCase(section.name, "MTEXTURES") ||
+                StringUtil::EqualsIgnoreCase(section.name, "MTEXTURE"))
         {
             // First line is number of entries...but we can just determine that from the number of lines!
             // Read in 2+ lines as actions.
             for(size_t i = 1; i < section.lines.size(); i++)
             {
                 IniLine& line = section.lines[i];
+                if(line.entries.size() < 3) { continue; }
 
                 // <frame_num>, <model_name>, <mesh_index>, <group_index>, <texture_name>
+                // TE4 acid-burn anims omit mesh/group: <frame_num>, <model_name>, <texture_name>
                 int frameNumber = line.entries[0].GetValueAsInt();
 
                 // Read the model name.
                 std::string modelName = line.entries[1].key;
 
-                // Read the model mesh index.
-                int meshIndex = line.entries[2].GetValueAsInt();
-
-                // Read the model mesh group index.
-                int submeshIndex = line.entries[3].GetValueAsInt();
-
-                // Read the texture name.
-                std::string textureName = line.entries[4].key;
+                int meshIndex = 0;
+                int submeshIndex = 0;
+                std::string textureName;
+                if(line.entries.size() >= 5)
+                {
+                    meshIndex = line.entries[2].GetValueAsInt();
+                    submeshIndex = line.entries[3].GetValueAsInt();
+                    textureName = line.entries[4].key;
+                }
+                else
+                {
+                    textureName = line.entries[2].key;
+                }
 
                 // Create and add node.
                 ModelTextureAnimNode* node = new ModelTextureAnimNode();
@@ -361,6 +369,22 @@ void Animation::ParseFromData(uint8_t* data, uint32_t dataLength)
                 {
                     node->visible = line.entries[2].GetValueAsBool();
                 }
+            }
+        }
+        else if(StringUtil::EqualsIgnoreCase(section.name, "MORPHS"))
+        {
+            for(size_t i = 1; i < section.lines.size(); ++i)
+            {
+                IniLine& line = section.lines[i];
+                if(line.entries.size() < 4) { continue; }
+
+                // <frame_num>, <anim_name>, <start_frame>, <morph_frames>
+                MorphAnimNode* node = new MorphAnimNode();
+                node->frameNumber = line.entries[0].GetValueAsInt();
+                node->animationName = line.entries[1].key;
+                node->animStartFrame = line.entries[2].GetValueAsInt();
+                node->morphFrames = line.entries[3].GetValueAsInt();
+                mFrames[node->frameNumber].push_back(node);
             }
         }
         // Triggers sounds to play on certain frames at certain locations.

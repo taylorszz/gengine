@@ -16,6 +16,7 @@ class Animator;
 class GAS;
 struct ScenePosition;
 struct WhenNearGasNode;
+struct WhenInViewGasNode;
 
 class GasPlayer : public Component
 {
@@ -53,6 +54,7 @@ public:
     void SetTalkInterruptClearFlag(const std::string& clearFlag) { mTalkInterruptConfig.clearFlag = clearFlag; }
 
     void AddDistanceCondition(WhenNearGasNode* node);
+    void AddViewCondition(WhenInViewGasNode* node);
 
     int GetExecutionCounter() const { return mExecutionCounter; }
 
@@ -98,6 +100,7 @@ private:
     // Nodes that do distance condition checks to determine whether to go to some label/index in the current autoscript.
     // The "bool" is to hold if the condition is currently true - the condition only triggers when going from false to true.
     std::vector<std::pair<WhenNearGasNode*, bool>> mDistanceConditionNodes;
+    std::vector<std::pair<WhenInViewGasNode*, bool>> mViewConditionNodes;
 
     // An "interrupt" is when an Actor's playing autoscript is interrupted.
     // Autoscripts typically represent idle/passive behavior, so an action being performed on the autoscript owner "interrupts" the autoscript.
@@ -129,6 +132,7 @@ private:
     void ProcessNextNode();
 
     void CheckDistanceConditions();
+    void CheckViewConditions();
 
     void WaitForCurrentAnimationToFinish(const std::function<void()>& callback);
     void PerformCleanups(bool forTalk, const std::function<void()>& callback);

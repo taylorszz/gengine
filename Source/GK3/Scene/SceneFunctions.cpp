@@ -14,6 +14,8 @@
 #include "LaserHead.h"
 #include "LocationManager.h"
 #include "Pendulum.h"
+#include "Scene.h"
+#include "SceneData.h"
 #include "SceneManager.h"
 #include "SoundtrackPlayer.h"
 #include "VertexAnimation.h"
@@ -542,6 +544,13 @@ namespace
         new DemonFight();
         if(callback != nullptr) { callback(); }
     }
+
+    void Langolier_Init(const std::function<void()>& callback)
+    {
+        // BET and CS8 202P mark themselves as Langolier scenes. The original class
+        // does not add extra scene objects beyond the SIF/sheep already loaded here.
+        if(callback != nullptr) { callback(); }
+    }
 }
 
 void SceneFunctions::Execute(const std::string& functionName, const std::function<void()>& callback)
@@ -615,6 +624,15 @@ void SceneFunctions::Execute(const std::string& functionName, const std::functio
 
         // TE6
         sSceneFunctions["te6-init"] = TE6_Init;
+
+        // Custom SIF scene types.
+        sSceneFunctions["chess-init"] = TE1_Init;
+        sSceneFunctions["circle-init"] = TE3_Init;
+        sSceneFunctions["bridge-init"] = TE5_Init;
+        sSceneFunctions["holy-init"] = TE6_Init;
+        sSceneFunctions["laser-init"] = CS2_Init;
+        sSceneFunctions["angels-init"] = CHU_Init;
+        sSceneFunctions["langolier-init"] = Langolier_Init;
         initialized = true;
     }
 
@@ -628,6 +646,28 @@ void SceneFunctions::Execute(const std::string& functionName, const std::functio
     {
         // If it exists, call the function!
         it->second(callback);
+    }
+    else if(StringUtil::EqualsIgnoreCase(functionName, "Init"))
+    {
+        Scene* scene = gSceneManager.GetScene();
+        if(scene != nullptr && scene->GetSceneData() != nullptr)
+        {
+            const std::string& customSceneName = scene->GetSceneData()->GetCustomSceneName();
+            if(!customSceneName.empty())
+            {
+                auto customIt = sSceneFunctions.find(customSceneName + "-init");
+                if(customIt != sSceneFunctions.end())
+                {
+                    customIt->second(callback);
+                    return;
+                }
+            }
+        }
+
+        if(callback != nullptr)
+        {
+            callback();
+        }
     }
     else
     {

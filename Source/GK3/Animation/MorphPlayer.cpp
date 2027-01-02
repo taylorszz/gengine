@@ -60,9 +60,17 @@ void MorphPlayer::Start(Animation* animation, int animStartFrame, int morphFrame
         target.startRotation = modelActor->GetRotation();
         if(node->absolute)
         {
-            target.absolutePosition = node->CalcAbsolutePosition();
-            float headingDegrees = node->absoluteWorldToModelHeading - node->absoluteModelToActorHeading;
-            target.absoluteRotation = Heading::FromDegrees(headingDegrees).ToQuaternion();
+            if(node->absoluteFromCurrentPose)
+            {
+                target.absolutePosition = target.startPosition;
+                target.absoluteRotation = target.startRotation;
+            }
+            else
+            {
+                target.absolutePosition = node->CalcAbsolutePosition();
+                float headingDegrees = node->absoluteWorldToModelHeading - node->absoluteModelToActorHeading;
+                target.absoluteRotation = Heading::FromDegrees(headingDegrees).ToQuaternion();
+            }
         }
         target.startPose = CapturePose(object);
         target.endPose = SamplePose(object, node->vertexAnimation, animStartFrame);

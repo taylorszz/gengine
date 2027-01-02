@@ -46,6 +46,9 @@ struct VertexAnimNode : public AnimNode
     // Relative anims (aka not absolute anims) can play on the actor regardless of the actor's position.
     bool absolute = false;
 
+    // ABSOLUTE keyword with no offsets: play absolute at the object's current pose.
+    bool absoluteFromCurrentPose = false;
+
     // For absolute anim position/heading, 8 numbers are provided for two offset vectors and two headings.
     // To get the final position/heading, you must do this math:
     //
@@ -311,6 +314,17 @@ struct DialogueAnimNode : public AnimNode
 {
     // The dialogue to play, as a YAK "license plate" (so-called b/c the asset names all look like license plate numbers).
     std::string licensePlate;
+
+    void Play(AnimationState* animState) override;
+    void Sample(int frame) override;
+};
+
+// Morphs models from their current pose into a target animation frame.
+struct MorphAnimNode : public AnimNode
+{
+    std::string animationName;
+    int animStartFrame = 0;
+    int morphFrames = 1;
 
     void Play(AnimationState* animState) override;
     void Sample(int frame) override;

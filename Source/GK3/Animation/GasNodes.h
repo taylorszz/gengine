@@ -145,6 +145,14 @@ struct UseIPosGasNode : public GasNode
     float Execute(GasPlayer* player) override;
 };
 
+// Updates the interrupt position to the named SIF position, typically the current patrol waypoint.
+struct ResetIPosGasNode : public GasNode
+{
+    std::string positionName;
+
+    float Execute(GasPlayer* player) override;
+};
+
 // A node that defines an animation "cleanup" pair.
 struct UseCleanupGasNode : public GasNode
 {
@@ -202,7 +210,17 @@ struct WhenNearGasNode : public GasNode
     bool CheckCondition(GasPlayer* player);
 };
 
-//TODO: WhenInView (rarely used, not mission critical)
+// A node that goes to a label when the actor sees the object with the specified noun.
+struct WhenInViewGasNode : public GasNode
+{
+    std::string noun;
+    float fovDegrees = 0.0f;
+    float maxDistance = 0.0f;
+    int index = 0;
+
+    float Execute(GasPlayer* player) override;
+    bool CheckCondition(GasPlayer* player);
+};
 
 // A node that will play a line of dialog.
 struct DialogueGasNode : public GasNode
@@ -230,7 +248,12 @@ struct LookAtGasNode : public GasNode
     float Execute(GasPlayer* player) override;
 };
 
-//TODO: SetMood (only used once, not mission critical)
+struct SetMoodGasNode : public GasNode
+{
+    std::string mood;
+
+    float Execute(GasPlayer* player) override;
+};
 
 //TODO: ClearMood (never used in game)
 

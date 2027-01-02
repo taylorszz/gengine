@@ -981,6 +981,27 @@ void Scene::SetSceneModelVisibility(const std::string& modelName, bool visible)
     }
 }
 
+void Scene::SetModelGroupVisibility(const std::string& groupName, bool visible)
+{
+    if(mSceneData == nullptr) { return; }
+
+    const SceneModelGroup* group = mSceneData->GetModelGroup(groupName);
+    if(group == nullptr) { return; }
+
+    for(const std::string& modelName : group->modelNames)
+    {
+        GKObject* object = GetSceneObjectByModelName(modelName);
+        if(object != nullptr)
+        {
+            object->SetActive(visible);
+        }
+        else
+        {
+            SetSceneModelVisibility(modelName, visible);
+        }
+    }
+}
+
 bool Scene::IsSceneModelVisible(const std::string& modelName) const
 {
     return GetBSP()->IsVisible(modelName);

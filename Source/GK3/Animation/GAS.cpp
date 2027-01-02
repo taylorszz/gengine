@@ -45,6 +45,7 @@ void GAS::Load(AssetData& data)
     std::vector<std::pair<std::string, GotoGasNode*>> gotoNodePairs;
     std::vector<std::pair<std::string, IfGasNode*>> ifNodePairs;
     std::vector<std::pair<std::string, WhenNearGasNode*>> whenNoLongerNearNodePairs;
+    std::vector<std::pair<std::string, WhenInViewGasNode*>> whenInViewNodePairs;
 
     // Read in the GAS file contents one line at a time.
     std::string line;
@@ -528,6 +529,63 @@ void GAS::Load(AssetData& data)
             node->location = tokenizer.GetNext();
             mNodes.push_back(node);
         }
+        else if(StringUtil::EqualsIgnoreCase(command, "RESETIPOS"))
+        {
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing RESETIPOS position in GAS file %s!", mName.c_str());
+                continue;
+            }
+
+            ResetIPosGasNode* node = new ResetIPosGasNode();
+            node->positionName = tokenizer.GetNext();
+            mNodes.push_back(node);
+        }
+        else if(StringUtil::EqualsIgnoreCase(command, "SETMOOD"))
+        {
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing SETMOOD mood in GAS file %s!", mName.c_str());
+                continue;
+            }
+
+            SetMoodGasNode* node = new SetMoodGasNode();
+            node->mood = tokenizer.GetNext();
+            mNodes.push_back(node);
+        }
+        else if(StringUtil::EqualsIgnoreCase(command, "WHENINVIEW"))
+        {
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing WHENINVIEW noun in GAS file %s!", mName.c_str());
+                continue;
+            }
+            std::string noun = tokenizer.GetNext();
+
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing WHENINVIEW FOV in GAS file %s!", mName.c_str());
+                continue;
+            }
+            float fov = StringUtil::ToFloat(tokenizer.GetNext());
+
+            if(!tokenizer.HasNext())
+            {
+                LOG_WARNING("Missing WHENINVIEW label in GAS file %s!", mName.c_str());
+                continue;
+            }
+            std::string label = tokenizer.GetNext();
+
+            WhenInViewGasNode* node = new WhenInViewGasNode();
+            node->noun = noun;
+            node->fovDegrees = fov;
+            if(tokenizer.HasNext())
+            {
+                node->maxDistance = StringUtil::ToFloat(tokenizer.GetNext());
+            }
+            mNodes.push_back(node);
+            whenInViewNodePairs.push_back(std::make_pair(label, node));
+        }
         else if(StringUtil::EqualsIgnoreCase(command, "LOOKAT"))
         {
             if(!tokenizer.HasNext())
@@ -573,6 +631,14 @@ void GAS::Load(AssetData& data)
         }
     }
     for(auto& pair : whenNoLongerNearNodePairs)
+    {
+        auto it = labelToIndexMap.find(pair.first);
+        if(it != labelToIndexMap.end())
+        {
+            pair.second->index = it->second;
+        }
+    }
+    for(auto& pair : whenInViewNodePairs)
     {
         auto it = labelToIndexMap.find(pair.first);
         if(it != labelToIndexMap.end())

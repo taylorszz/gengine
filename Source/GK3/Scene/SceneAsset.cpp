@@ -69,31 +69,36 @@ void SceneAsset::ParseFromData(uint8_t* data, uint32_t dataLength)
                 for(auto& line : section.lines)
                 {
                     IniKeyValue& entry = line.entries.front();
-                    if(StringUtil::EqualsIgnoreCase(entry.key, "left"))
+                    std::string key = entry.key;
+                    while(!key.empty() && key.front() == '\\')
+                    {
+                        key.erase(key.begin());
+                    }
+                    if(StringUtil::EqualsIgnoreCase(key, "left"))
                     {
                         skyboxTextures.named.left = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "right"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "right"))
                     {
                         skyboxTextures.named.right = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "back"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "back"))
                     {
                         skyboxTextures.named.back = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "front"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "front"))
                     {
                         skyboxTextures.named.front = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "down"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "down"))
                     {
                         skyboxTextures.named.bottom = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "up"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "up"))
                     {
                         skyboxTextures.named.top = gRenderer.LoadSceneTexture(entry.value, GetScope());
                     }
-                    else if(StringUtil::EqualsIgnoreCase(entry.key, "azimuth"))
+                    else if(StringUtil::EqualsIgnoreCase(key, "azimuth"))
                     {
                         azimuth = Math::ToRadians(entry.GetValueAsFloat());
                     }

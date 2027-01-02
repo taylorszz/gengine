@@ -175,7 +175,9 @@ void NVC::ParseFromData(uint8_t* data, uint32_t dataLength)
                     LOG_WARNING("In NVC %s, invalid approach: %s", mName.c_str(), keyValue.value.c_str());
                 }
             }
-            else if(StringUtil::StartsWithIgnoreCase(keyValue.key, "Targe")) // accommodates typo in at least one NVC file
+            else if(StringUtil::StartsWithIgnoreCase(keyValue.key, "Targe") || // accommodates typo in at least one NVC file
+                    StringUtil::EqualsIgnoreCase(keyValue.key, "tartget") ||
+                    StringUtil::EqualsIgnoreCase(keyValue.key, "model"))
             {
                 action.target = keyValue.value;
             }

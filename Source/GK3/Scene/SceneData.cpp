@@ -111,6 +111,15 @@ void SceneData::ResolveSceneData()
         AddModelBlocks(mSpecificSIF->GetModelBlocks());
     }
 
+    if(mGeneralSIF != nullptr)
+    {
+        AddGroupBlocks(mGeneralSIF->GetGroupBlocks());
+    }
+    if(mSpecificSIF != nullptr)
+    {
+        AddGroupBlocks(mSpecificSIF->GetGroupBlocks());
+    }
+
     // And so on...
     if(mGeneralSIF != nullptr)
     {
@@ -483,6 +492,32 @@ void SceneData::AddModelBlocks(const std::vector<ConditionalBlock<SceneModel>>& 
             }
         }
     }
+}
+
+void SceneData::AddGroupBlocks(const std::vector<ConditionalBlock<SceneModelGroup>>& groupBlocks)
+{
+    for(auto& block : groupBlocks)
+    {
+        if(gSheepManager.Evaluate(block.condition))
+        {
+            for(auto& group : block.items)
+            {
+                mGroups.push_back(&group);
+            }
+        }
+    }
+}
+
+const SceneModelGroup* SceneData::GetModelGroup(const std::string& groupName) const
+{
+    for(const SceneModelGroup* group : mGroups)
+    {
+        if(group != nullptr && StringUtil::EqualsIgnoreCase(group->name, groupName))
+        {
+            return group;
+        }
+    }
+    return nullptr;
 }
 
 void SceneData::AddPositionBlocks(const std::vector<ConditionalBlock<ScenePosition>>& positionBlocks)

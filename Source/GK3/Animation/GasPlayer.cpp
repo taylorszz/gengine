@@ -58,6 +58,7 @@ void GasPlayer::Play(GAS* gas)
 
     // Clear distance condition nodes.
     mDistanceConditionNodes.clear();
+    mViewConditionNodes.clear();
 
     // Reset interrupt vars.
     mInterruptConfig = InterruptConfig();
@@ -210,6 +211,12 @@ void GasPlayer::AddDistanceCondition(WhenNearGasNode* node)
     CheckDistanceConditions();
 }
 
+void GasPlayer::AddViewCondition(WhenInViewGasNode* node)
+{
+    mViewConditionNodes.push_back(std::make_pair(node, false));
+    CheckViewConditions();
+}
+
 void GasPlayer::OnUpdate(float deltaTime)
 {
     if(mGas == nullptr || mPaused) { return; }
@@ -226,6 +233,7 @@ void GasPlayer::OnUpdate(float deltaTime)
 
     // See if any distance condition has been met.
     CheckDistanceConditions();
+    CheckViewConditions();
 }
 
 void GasPlayer::ProcessNextNode()
@@ -287,6 +295,23 @@ void GasPlayer::CheckDistanceConditions()
 {
     // Check distance conditions. If one goes from false to true, the execution index is changed.
     for(auto& condition : mDistanceConditionNodes)
+    {
+        bool conditionMet = condition.first->CheckCondition(this);
+        if(!condition.second && conditionMet)
+        {
+            condition.second = true;
+            SetNodeIndex(condition.first->index);
+        }
+        else if(condition.second && !conditionMet)
+        {
+            condition.second = false;
+        }
+    }
+}
+
+void GasPlayer::CheckViewConditions()
+{
+    for(auto& condition : mViewConditionNodes)
     {
         bool conditionMet = condition.first->CheckCondition(this);
         if(!condition.second && conditionMet)

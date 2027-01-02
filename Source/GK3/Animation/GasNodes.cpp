@@ -1,11 +1,14 @@
 #include "GasNodes.h"
 
 #include "Animator.h"
+#include "FaceController.h"
 #include "GasPlayer.h"
 #include "GKActor.h"
 #include "GKObject.h"
+#include "Heading.h"
 #include "LocationManager.h"
 #include "LookController.h"
+#include "GMath.h"
 #include "Random.h"
 #include "SceneManager.h"
 
@@ -194,6 +197,12 @@ float UseIPosGasNode::Execute(GasPlayer* player)
     return 0.0f;
 }
 
+float ResetIPosGasNode::Execute(GasPlayer* player)
+{
+    player->SetInterruptPosition(gSceneManager.GetScene()->GetPosition(positionName));
+    return 0.0f;
+}
+
 float UseCleanupGasNode::Execute(GasPlayer* player)
 {
     if(animationNeedingCleanup != nullptr && animationDoingCleanup != nullptr)
@@ -250,6 +259,47 @@ float WhenNearGasNode::Execute(GasPlayer* player)
 {
     player->AddDistanceCondition(this);
     return 0.0f;
+}
+
+float WhenInViewGasNode::Execute(GasPlayer* player)
+{
+    player->AddViewCondition(this);
+    return 0.0f;
+}
+
+bool WhenInViewGasNode::CheckCondition(GasPlayer* player)
+{
+    GKObject* viewer = static_cast<GKObject*>(player->GetOwner());
+    GKObject* target = gSceneManager.GetScene()->GetSceneObjectByNoun(noun);
+    if(viewer == nullptr || target == nullptr)
+    {
+        return false;
+    }
+
+    Vector3 toTarget = target->GetWorldPosition() - viewer->GetWorldPosition();
+    toTarget.y = 0.0f;
+    float distSq = toTarget.GetLengthSq();
+    if(maxDistance > 0.0f && distSq > maxDistance * maxDistance)
+    {
+        return false;
+    }
+    if(distSq <= 0.0001f)
+    {
+        return true;
+    }
+
+    toTarget.Normalize();
+    Vector3 facing = viewer->GetHeading().ToDirection();
+    facing.y = 0.0f;
+    if(facing.GetLengthSq() <= 0.0001f)
+    {
+        return false;
+    }
+    facing.Normalize();
+
+    float dot = Math::Clamp(Vector3::Dot(facing, toTarget), -1.0f, 1.0f);
+    float angleDegrees = Math::ToDegrees(Math::Acos(dot));
+    return angleDegrees <= (fovDegrees * 0.5f);
 }
 
 bool WhenNearGasNode::CheckCondition(GasPlayer* player)
@@ -310,6 +360,16 @@ float LocationGasNode::Execute(GasPlayer* player)
 {
     GKObject* owner = static_cast<GKObject*>(player->GetOwner());
     gLocationManager.SetActorLocation(owner->GetNoun(), location);
+    return 0.0f;
+}
+
+float SetMoodGasNode::Execute(GasPlayer* player)
+{
+    GKActor* actor = static_cast<GKActor*>(player->GetOwner());
+    if(actor != nullptr && actor->GetFaceController() != nullptr)
+    {
+        actor->GetFaceController()->SetMood(mood);
+    }
     return 0.0f;
 }
 

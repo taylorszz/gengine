@@ -2,12 +2,22 @@
 
 #include "Billboard.h"
 #include "GasPlayer.h"
+#include "GMath.h"
+#include "Material.h"
+#include "Mesh.h"
 #include "MeshRenderer.h"
 #include "Model.h"
 #include "PersistState.h"
+#include "Quaternion.h"
+#include "Renderer.h"
+#include "Scene.h"
 #include "SceneData.h"
+#include "SceneManager.h"
 #include "ShaderCache.h"
+#include "Texture.h"
 #include "VertexAnimator.h"
+
+extern Mesh* quad;
 
 TYPEINFO_INIT(GKProp, GKObject, 32)
 {
@@ -58,6 +68,86 @@ GKProp::GKProp(const SceneModel& modelDef) : GKProp(modelDef.model)
     {
         SetFixedLightingColor(modelDef.fixedLightingColor);
     }
+
+    if(modelDef.shadow && !modelDef.noShadow)
+    {
+        SetShadowEnabled(true);
+    }
+}
+
+GKProp::~GKProp()
+{
+    delete mShadowActor;
+}
+
+void GKProp::CreateShadow()
+{
+    if(mShadowActor != nullptr) { return; }
+
+    mShadowActor = new Actor(GetName() + "_Shadow");
+    mShadowActor->SetRotation(Quaternion(Vector3::UnitX, Math::kPiOver2));
+
+    MeshRenderer* shadowMeshRenderer = mShadowActor->AddComponent<MeshRenderer>();
+    shadowMeshRenderer->SetMesh(quad);
+
+    Material m(ShaderCache::GetShader("LightmapTexture"));
+    m.SetDiffuseTexture(&Texture::White);
+    m.SetTexture("uLightmap", gRenderer.LoadSceneTexture("SHADOW.BMP"));
+    m.SetVector4("uLightmapScaleOffset", Vector4::One);
+    m.SetFloat("uLightmapMultiplier", 2.1f);
+    m.SetTranslucent(true);
+    shadowMeshRenderer->SetMaterial(0, m);
+}
+
+void GKProp::SetShadowEnabled(bool enabled)
+{
+    mShadowEnabled = enabled;
+    if(mShadowEnabled)
+    {
+        CreateShadow();
+    }
+    if(mShadowActor != nullptr)
+    {
+        mShadowActor->SetActive(mShadowEnabled && IsActive());
+    }
+}
+
+void GKProp::OnActive()
+{
+    if(mShadowActor != nullptr)
+    {
+        mShadowActor->SetActive(mShadowEnabled);
+    }
+}
+
+void GKProp::OnInactive()
+{
+    if(mShadowActor != nullptr)
+    {
+        mShadowActor->SetActive(false);
+    }
+}
+
+void GKProp::OnLateUpdate(float deltaTime)
+{
+    if(!mShadowEnabled || mShadowActor == nullptr) { return; }
+
+    Vector3 position = GetPosition();
+    float floorHeight = position.y;
+    Texture* floorTexture = nullptr;
+    Scene* scene = gSceneManager.GetScene();
+    if(scene != nullptr)
+    {
+        scene->GetFloorInfo(position, floorHeight, floorTexture);
+    }
+
+    mShadowActor->SetPosition(Vector3(position.x, floorHeight + 0.08f, position.z));
+
+    AABB aabb = GetAABB();
+    Vector3 size = aabb.GetSize();
+    float shadowSize = Math::Max(size.x, size.z);
+    if(shadowSize < 10.0f) { shadowSize = 10.0f; }
+    mShadowActor->SetScale(Vector3(shadowSize, shadowSize, 1.0f));
 }
 
 void GKProp::Init(const SceneData& sceneData)

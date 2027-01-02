@@ -329,19 +329,19 @@ shpvoid DisableHitTestModel(const std::string& modelName)
 }
 RegFunc1(DisableHitTestModel, void, string, IMMEDIATE, REL_FUNC);
 
-/*
-shpvoid ShowModelGroup(std::string groupName)
+shpvoid ShowModelGroup(const std::string& groupName)
 {
+    gSceneManager.GetScene()->SetModelGroupVisibility(groupName, true);
     return 0;
 }
 RegFunc1(ShowModelGroup, void, string, IMMEDIATE, REL_FUNC);
 
-shpvoid HideModelGroup(std::string groupName)
+shpvoid HideModelGroup(const std::string& groupName)
 {
+    gSceneManager.GetScene()->SetModelGroupVisibility(groupName, false);
     return 0;
 }
 RegFunc1(HideModelGroup, void, string, IMMEDIATE, REL_FUNC);
-*/
 
 shpvoid WalkerBoundaryBlockModel(const std::string& modelName)
 {

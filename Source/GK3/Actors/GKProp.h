@@ -25,6 +25,7 @@ public:
     GKProp();
     GKProp(Model* model);
     GKProp(const SceneModel& modelDef);
+    ~GKProp();
 
     void Init(const SceneData& sceneData);
 
@@ -37,6 +38,13 @@ public:
     void StopAnimation(VertexAnimation* anim = nullptr) override;
     MeshRenderer* GetMeshRenderer() const override { return mMeshRenderer; }
     AABB GetAABB() const override;
+
+    void SetShadowEnabled(bool enabled);
+
+protected:
+    void OnActive() override;
+    void OnInactive() override;
+    void OnLateUpdate(float deltaTime) override;
 
 private:
     // The prop's mesh renderer.
@@ -51,5 +59,9 @@ private:
     // If this is a "GAS Prop," the gas being used/played.
     GAS* mFidgetGas = nullptr;
 
+    bool mShadowEnabled = false;
+    Actor* mShadowActor = nullptr;
+
+    void CreateShadow();
     void OnVertexAnimationStop();
 };
